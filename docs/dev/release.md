@@ -126,8 +126,21 @@ gitcode release delete-asset v2.10.0 <asset-id> -R eomecon/xylem --yes
 
 GitHub Actions 的托管 runner **装不了 `gitcode`**：`gitcode.com/gitcode-cli/cli` 对
 `go install` 返回 403，`gitcode-cli/cli` 也没有 release 制品，GitHub 镜像仓的 `go.mod`
-声明的又是 `gitcode.com/...` 路径（module path 不匹配）。要做成全自动镜像，需要在本机
-注册一个 **self-hosted runner** 跑 mirror job（它已经有这两个 CLI 和登录态）。
+声明的又是 `gitcode.com/...` 路径（module path 不匹配）。但它的源码能 `git clone` 也能
+`go build`，所以 `mirror.yml` 在 runner 上现场编译一份（锁定 commit `3e0d9fb`），用
+`GC_TOKEN` 环境变量认证 —— 不需要自托管 runner。
+
+### 镜像仓的代码怎么同步
+
+`git push gitee main` / `git push gitcode main` 会把 GitHub 的英文 `README.md` 一起推过去，
+把该平台自己的 README 盖掉；而镜像仓头上又多了一条 README 提交，直接 push 会 non-fast-forward。
+所以顺序固定，用一条命令：
+
+```bash
+make mirror-push      # = git push --force gitee main && git push --force gitcode main && ./scripts/publish-readme.sh
+```
+
+结果：三个仓的**代码**同一个 commit，镜像仓的 head 比 GitHub 多一条「适配本站的 README」提交。
 
 ### 凭据怎么给多个仓库用
 

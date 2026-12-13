@@ -16,7 +16,7 @@ LDFLAGS := -X $(LDVERSION)=$(VERSION)
 .DEFAULT_GOAL := build
 .PHONY: help build dev stable tui status gen fmt vet test vuln e2e check readme \
         snapshot clean install-deps \
-        stable-docker stable-docker-down stable-logs stable-shell stable-restart \
+        stable-docker stable-docker-down stable-logs stable-shell stable-restart mirror-push \
         dev-docker dev-docker-down dev-logs dev-shell
 
 ## help: list targets
@@ -123,6 +123,12 @@ check:
 ## readme: regenerate the per-host READMEs (docs/readme/src + platforms → README.md, README.zh-CN.md, docs/readme/out/*)
 readme:
 	python3 scripts/readme.py
+
+## mirror-push: push main to gitee/gitcode, then put each host's own README back on top
+mirror-push:
+	git push --force gitee main
+	git push --force gitcode main
+	./scripts/publish-readme.sh
 
 ## snapshot: cross-compile release tarballs + checksums into dist/ (no publish)
 snapshot:
