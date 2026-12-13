@@ -69,6 +69,19 @@ const EN = {
   "平均延迟": "Avg latency",
   "最近 tokens": "Recent tokens",
   "缓存命中": "Cache hits",
+  "缓存命中明细": "Cache hit details",
+  "最近 tokens 明细": "Recent token details",
+  "合计": "Total",
+  "占比": "Share",
+  "展开侧边栏": "Expand sidebar",
+  "折叠侧边栏": "Collapse sidebar",
+  "按厂商": "By provider",
+  "按模型": "By model",
+  "名称": "Name",
+  "命中率": "Hit rate",
+  "缓存读 tokens": "Cached tokens",
+  "总输入 tokens": "Total input tokens",
+  "暂无缓存数据": "No cache data yet",
   "时间": "Time",
   "客户端": "Client",
   "入口": "Entry",
@@ -1067,9 +1080,99 @@ $("mNameSel").onchange = () => {
 $("btnCancelModel").onclick = () => $("modalBackdrop").classList.remove("show");
 $("btnConfirmModel").onclick = confirmAddModel;
 $("modalBackdrop").onclick = e => { if (e.target === $("modalBackdrop")) $("modalBackdrop").classList.remove("show"); };
+
+// Cache detail modal
+function cacheHitClass(rate) {
+  if (rate < 0.3) return "cache-hit-low";
+  if (rate < 0.6) return "cache-hit-mid";
+  return "cache-hit-high";
+}
+function renderCacheTable(rows) {
+  if (!rows || !rows.length) return '<div class="muted">' + tr("暂无缓存数据") + '</div>';
+  return `<table class="cache-table">
+    <thead><tr><th>${tr("名称")}</th><th class="num">${tr("请求")}</th><th class="num">${tr("命中率")}</th><th class="num">${tr("缓存读 tokens")}</th><th class="num">${tr("总输入 tokens")}</th></tr></thead>
+    <tbody>${rows.map(r => {
+      const rate = r.hit_rate || 0;
+      const pctStr = Math.round(rate * 100) + "%";
+      return `<tr>
+        <td class="mono">${escapeHtml(r.name)}</td>
+        <td class="num">${r.requests}</td>
+        <td class="num ${cacheHitClass(rate)}">${pctStr}</td>
+        <td class="num">${fmtNum(r.cached_in)}</td>
+        <td class="num">${fmtNum(r.prompt_tokens)}</td>
+      </tr>`;
+    }).join("")}</tbody>
+  </table>`;
+}
+function openCacheModal(stats) {
+  $("cacheModalTitle").textContent = tr("缓存命中明细");
+  $("cacheByProvider").innerHTML = renderCacheTable(stats.cache_by_provider);
+  $("cacheByModel").innerHTML = renderCacheTable(stats.cache_by_model);
+  selectTab($("cacheModalBackdrop"), "provider");
+  $("cacheModalBackdrop").classList.add("show");
+}
+function selectTab(modal, name) {
+  modal.querySelectorAll(".cache-tab").forEach(b => b.classList.toggle("is-active", b.dataset.tab === name));
+  modal.querySelectorAll(".cache-pane").forEach(p => { p.hidden = p.dataset.pane !== name; });
+}
+function wireTabs(id) {
+  const modal = $(id);
+  modal.querySelectorAll(".cache-tab").forEach(b => { b.onclick = () => selectTab(modal, b.dataset.tab); });
+  return modal;
+}
+wireTabs("cacheModalBackdrop");
+wireTabs("tokensModalBackdrop");
+
+function aggregateTokens(recent, key) {
+  const m = new Map();
+  (recent || []).forEach(r => {
+    const name = (key === "provider" ? r.provider : r.model) || "(unknown)";
+    const e = m.get(name) || { name, requests: 0, tin: 0, tout: 0 };
+    e.requests += 1;
+    e.tin += r.tokens_in || 0;
+    e.tout += r.tokens_out || 0;
+    m.set(name, e);
+  });
+  return [...m.values()].sort((a, b) => (b.tin + b.tout) - (a.tin + a.tout));
+}
+
+function renderTokenTable(rows) {
+  if (!rows || !rows.length) return '<div class="muted">' + tr("暂无请求") + '</div>';
+  const total = rows.reduce((a, r) => a + r.tin + r.tout, 0) || 1;
+  return `<table class="cache-table">
+    <thead><tr><th>${tr("名称")}</th><th class="num">${tr("请求")}</th><th class="num">${tr("输入")}</th><th class="num">${tr("输出")}</th><th class="num">${tr("合计")}</th><th class="num">${tr("占比")}</th></tr></thead>
+    <tbody>${rows.map(r => {
+      const sum = r.tin + r.tout;
+      return `<tr>
+        <td class="mono">${escapeHtml(r.name)}</td>
+        <td class="num">${r.requests}</td>
+        <td class="num">${fmtNum(r.tin)}</td>
+        <td class="num">${fmtNum(r.tout)}</td>
+        <td class="num">${fmtNum(sum)}</td>
+        <td class="num">${Math.round(sum / total * 100)}%</td>
+      </tr>`;
+    }).join("")}</tbody>
+  </table>`;
+}
+function openTokensModal(stats) {
+  const recent = stats.recent || [];
+  $("tokensByProvider").innerHTML = renderTokenTable(aggregateTokens(recent, "provider"));
+  $("tokensByModel").innerHTML = renderTokenTable(aggregateTokens(recent, "model"));
+  selectTab($("tokensModalBackdrop"), "provider");
+  $("tokensModalBackdrop").classList.add("show");
+}
+function closeTokensModal() { $("tokensModalBackdrop").classList.remove("show"); }
+$("btnCloseTokensModal").onclick = closeTokensModal;
+$("tokensModalBackdrop").onclick = e => { if (e.target === $("tokensModalBackdrop")) closeTokensModal(); };
+function closeCacheModal() { $("cacheModalBackdrop").classList.remove("show"); }
+$("btnCloseCacheModal").onclick = closeCacheModal;
+$("cacheModalBackdrop").onclick = e => { if (e.target === $("cacheModalBackdrop")) closeCacheModal(); };
+
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") {
     $("modalBackdrop").classList.remove("show");
+    closeCacheModal();
+    closeTokensModal();
     closeDrawer();
   }
 });
@@ -1195,6 +1298,147 @@ function scoreDetail(b) {
   return `评分 ${n(b.score)} · ${b.in_band ? "带内" : "带外"} · 质量 ${b.quality} · 成本项 +${n(b.cost_term)} · 延迟项 +${n(b.latency_term)} · 健康惩罚 -${n(b.health_penalty)}`;
 }
 
+/* ---------- stats rendering ----------
+ * Poll runs every 3s while the stats view is open. Rebuilding the card grid and the
+ * recent table with innerHTML on every poll made the page flicker and jump (nodes were
+ * recreated even when nothing changed), so the shell is built once and every update
+ * writes only the values that actually changed. */
+const STAT_CARDS = [
+  { k: "total", label: "总请求", sub: "到达网关的次数（含拒绝）" },
+  { k: "ok", label: "成功", sub: "上游正常返回" },
+  { k: "err", label: "失败 / 拒绝", sub: "鉴权失败、上游错误等" },
+  { k: "lat", label: "平均延迟", sub: "基于最近成功的请求" },
+  { k: "tokens", label: "最近 tokens", sub: "", click: true },
+  { k: "cache", label: "缓存命中", sub: "", click: true },
+];
+
+function setText(el, v) {
+  if (!el) return;
+  const s = String(v);
+  if (el.textContent !== s) el.textContent = s;
+}
+function setColor(el, c) {
+  if (el && el.style.color !== (c || "")) el.style.color = c || "";
+}
+
+// ensureStatCards builds the six cards once; afterwards only their values change.
+function ensureStatCards() {
+  const grid = $("statGrid");
+  if (!grid || grid.children.length) return grid;
+  grid.innerHTML = STAT_CARDS.map(c => `
+    <div class="stat-card${c.click ? " stat-card--clickable" : ""}"${c.click ? ` id="${c.k}Card" style="cursor:pointer;"` : ""}>
+      <div class="stat-label">${tr(c.label)}</div>
+      <div class="stat-value" data-val="${c.k}">–</div>
+      <div class="stat-sub" data-sub="${c.k}"></div>
+    </div>`).join("");
+  STAT_CARDS.forEach(c => {
+    const sub = grid.querySelector(`[data-sub="${c.k}"]`);
+    if (sub) sub.textContent = tr(c.sub);
+  });
+  return grid;
+}
+function setStat(grid, k, value, color) {
+  const v = grid.querySelector(`[data-val="${k}"]`);
+  setText(v, value);
+  setColor(v, color);
+}
+function setStatSub(grid, k, value) {
+  setText(grid.querySelector(`[data-sub="${k}"]`), value);
+}
+
+// syncChips rewrites only the chips whose label or count changed, and keeps the order.
+function syncChips(host, keys, html, cls) {
+  if (!keys.length) {
+    if (host.dataset.empty !== "1") {
+      host.innerHTML = '<span class="muted">' + tr("暂无请求") + '</span>';
+      host.dataset.empty = "1";
+    }
+    return;
+  }
+  host.dataset.empty = "0";
+  const existing = new Map();
+  for (const el of Array.from(host.children)) {
+    const key = el.dataset.key;
+    if (key === undefined) continue; // the "no requests" placeholder
+    existing.set(key, el);
+  }
+  let cursor = host.firstElementChild;
+  keys.forEach(k => {
+    let el = existing.get(k);
+    if (el) existing.delete(k);
+    else {
+      el = document.createElement("span");
+      if (cls) el.className = cls;
+      el.dataset.key = k;
+      el.dataset.blank = "1";
+    }
+    const want = html(k);
+    if (el.dataset.blank === "1" || el.innerHTML !== want) {
+      el.innerHTML = want;
+      el.dataset.blank = "0";
+    }
+    if (el === cursor) cursor = cursor.nextElementSibling;
+    else host.insertBefore(el, cursor);
+  });
+  existing.forEach(el => el.remove());
+}
+
+// syncRows keeps <tr> nodes across polls: same key reuses the node, only changed rows
+// get their cells replaced, and order is fixed without touching the rest.
+function syncRows(tbody, rows, keyOf, htmlOf) {
+  const existing = new Map();
+  for (const tr of Array.from(tbody.children)) existing.set(tr.dataset.key, tr);
+  let cursor = tbody.firstElementChild;
+  rows.forEach(r => {
+    const key = keyOf(r);
+    let tr = existing.get(key);
+    if (tr) existing.delete(key);
+    else {
+      tr = document.createElement("tr");
+      tr.dataset.key = key;
+      tr.dataset.blank = "1";
+    }
+    const want = htmlOf(r);
+    if (tr.dataset.blank === "1" || tr.innerHTML !== want) {
+      tr.innerHTML = want;
+      tr.dataset.blank = "0";
+    }
+    if (tr === cursor) cursor = cursor.nextElementSibling;
+    else tbody.insertBefore(tr, cursor);
+  });
+  existing.forEach(tr => tr.remove());
+}
+
+function ensureTable(host, thead) {
+  let table = host.querySelector("table.stat-table");
+  if (table) return table;
+  host.dataset.empty = "0";
+  host.innerHTML = `<table class="stat-table"><thead>${thead}</thead><tbody></tbody></table>`;
+  localizeDom(host);
+  return host.querySelector("table");
+}
+
+function renderStatCards(s, m) {
+  const grid = ensureStatCards();
+  setStat(grid, "total", s.total);
+  setStat(grid, "ok", s.ok, "#4ade80");
+  setStat(grid, "err", s.err, s.err ? "#ff8b8e" : "");
+  setStat(grid, "lat", m.avg ? m.avg.toLocaleString() + " ms" : "–");
+  setStat(grid, "tokens", m.tokens.toLocaleString());
+  setStat(grid, "cache", m.inTokens ? m.cacheRate + "%" : "–",
+    m.inTokens && m.cacheRate >= 50 ? "#4ade80" : "");
+  setStatSub(grid, "tokens", LANG === "zh"
+    ? "最近 " + m.recent.length + " 条合计"
+    : "last " + m.recent.length + " requests");
+  setStatSub(grid, "cache", LANG === "zh"
+    ? "输入缓存 " + m.cachedIn.toLocaleString() + " / " + m.inTokens.toLocaleString()
+    : "cached " + m.cachedIn.toLocaleString() + " / " + m.inTokens.toLocaleString());
+  const tokensCard = $("tokensCard");
+  if (tokensCard) tokensCard.onclick = () => openTokensModal(s);
+  const cacheCard = $("cacheCard");
+  if (cacheCard) cacheCard.onclick = () => openCacheModal(s);
+}
+
 function renderStats(s) {
   const recent = s.recent || [];
   const okLat = recent.filter(r => r.status === "ok" && r.latency_ms > 0).map(r => r.latency_ms);
@@ -1204,79 +1448,77 @@ function renderStats(s) {
   const inTokens = recent.reduce((a, r) => a + (r.tokens_in || 0), 0);
   const cachedIn = recent.reduce((a, r) => a + (r.cached_in || 0), 0);
   const cacheRate = inTokens ? Math.round(cachedIn / inTokens * 100) : 0;
-  $("statGrid").innerHTML = `
-    <div class="stat-card"><div class="stat-label">总请求</div><div class="stat-value">${s.total}</div><div class="stat-sub">到达网关的次数（含拒绝）</div></div>
-    <div class="stat-card"><div class="stat-label">成功</div><div class="stat-value" style="color:#4ade80;">${s.ok}</div><div class="stat-sub">上游正常返回</div></div>
-    <div class="stat-card"><div class="stat-label">失败 / 拒绝</div><div class="stat-value" style="color:${s.err ? "#ff8b8e" : "var(--text-1)"};">${s.err}</div><div class="stat-sub">鉴权失败、上游错误等</div></div>
-    <div class="stat-card"><div class="stat-label">平均延迟</div><div class="stat-value">${avg ? avg.toLocaleString() + " ms" : "–"}</div><div class="stat-sub">基于最近成功的请求</div></div>
-    <div class="stat-card"><div class="stat-label">最近 tokens</div><div class="stat-value">${tokens.toLocaleString()}</div><div class="stat-sub">${LANG === "zh" ? "最近 " + recent.length + " 条合计" : "last " + recent.length + " requests"}</div></div>
-    <div class="stat-card"><div class="stat-label">缓存命中</div><div class="stat-value" style="color:${inTokens && cacheRate >= 50 ? "#4ade80" : "var(--text-1)"};">${inTokens ? cacheRate + "%" : "–"}</div><div class="stat-sub">${LANG === "zh" ? "输入缓存 " + cachedIn.toLocaleString() + " / " + inTokens.toLocaleString() : "cached " + cachedIn.toLocaleString() + " / " + inTokens.toLocaleString()}</div></div>`;
+
+  renderStatCards(s, { recent, avg, tokens, inTokens, cachedIn, cacheRate });
 
   const byClient = s.by_client || {};
   const clientKeys = Object.keys(byClient).sort((a, b) => byClient[b] - byClient[a]);
-  $("statClients").innerHTML = clientKeys.length
-    ? clientKeys.map(k => `<span class="chip">${escapeHtml(k)} <b>${byClient[k]}</b></span>`).join("")
-    : '<span class="muted">暂无请求</span>';
+  syncChips($("statClients"), clientKeys,
+    k => escapeHtml(k) + " <b>" + byClient[k] + "</b>", "chip");
 
   const intentStats = s.intent_stats || {};
   const intentKeys = Object.keys(intentStats).sort((a, b) => (intentStats[b].requests || 0) - (intentStats[a].requests || 0));
-  $("statIntents").innerHTML = intentKeys.length
-    ? `<table class="stat-table intent-table">
-         <thead><tr><th style="width:90px;">意图</th><th class="num">请求</th><th class="num">输入</th><th class="num">输出</th>
-           <th class="num">缓存</th><th class="num">错误</th><th class="num" title="命中模型的平均评分">平均分</th></tr></thead>
-         <tbody>${intentKeys.map(k => {
-           const v = intentStats[k];
-           return `<tr>
-             <td class="mono">${escapeHtml(k)}</td>
-             <td class="num">${v.requests}</td>
-             <td class="num">${fmtNum(v.tokens_in)}</td>
-             <td class="num">${fmtNum(v.tokens_out)}</td>
-             <td class="num">${v.cached_in ? fmtNum(v.cached_in) + ' <span class="muted">' + pct(v.cached_in, v.tokens_in) + '</span>' : '–'}</td>
-             <td class="num">${v.errors || 0}</td>
-             <td class="num">${v.score_samples ? v.avg_score.toFixed(2) : '–'}</td>
-           </tr>`;
-         }).join("")}</tbody>
-       </table>`
-    : '<span class="muted">暂无请求</span>';
+  const intentHost = $("statIntents");
+  if (!intentKeys.length) {
+    if (intentHost.dataset.empty !== "1") {
+      intentHost.innerHTML = '<span class="muted">暂无请求</span>';
+      intentHost.dataset.empty = "1";
+    }
+  } else {
+    const table = ensureTable(intentHost,
+      '<tr><th style="width:90px;">意图</th><th class="num">请求</th><th class="num">输入</th><th class="num">输出</th>' +
+      '<th class="num">缓存</th><th class="num">错误</th><th class="num" title="命中模型的平均评分">平均分</th></tr>');
+    syncRows(table.querySelector("tbody"), intentKeys, k => k, k => {
+      const v = intentStats[k];
+      return `<td class="mono">${escapeHtml(k)}</td>` +
+        `<td class="num">${v.requests}</td>` +
+        `<td class="num">${fmtNum(v.tokens_in)}</td>` +
+        `<td class="num">${fmtNum(v.tokens_out)}</td>` +
+        `<td class="num">${v.cached_in ? fmtNum(v.cached_in) + ' <span class="muted">' + pct(v.cached_in, v.tokens_in) + '</span>' : '–'}</td>` +
+        `<td class="num">${v.errors || 0}</td>` +
+        `<td class="num">${v.score_samples ? v.avg_score.toFixed(2) : '–'}</td>`;
+    });
+  }
 
   const byModel = s.by_model || {};
   const modelKeys = Object.keys(byModel).sort((a, b) => byModel[b] - byModel[a]);
-  $("statModels").innerHTML = modelKeys.length
-    ? modelKeys.map(k => `<span class="chip mono">${escapeHtml(k)} <b>${byModel[k]}</b></span>`).join("")
-    : '<span class="muted">暂无请求</span>';
+  syncChips($("statModels"), modelKeys,
+    k => escapeHtml(k) + " <b>" + byModel[k] + "</b>", "chip mono");
 
   renderHealth(s.health || {});
 
+  const recentHost = $("statRecent");
   if (!recent.length) {
-    $("statRecent").innerHTML = '<div class="empty-state"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 7v10l9 5 9-5V7l-9-5Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/></svg><div>还没有请求。把 Agent 指向网关，发一条消息，这里就会出现记录。</div>';
-    localizeDom();
+    recentHost.innerHTML = '<div class="empty-state"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 7v10l9 5 9-5V7l-9-5Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/></svg><div>还没有请求。把 Agent 指向网关，发一条消息，这里就会出现记录。</div></div>';
+    localizeDom(recentHost);
     return;
   }
-  $("statRecent").innerHTML = `
-    <table class="stat-table">
-      <thead><tr>
-        <th style="width:140px;">时间</th><th style="width:110px;">客户端</th><th style="width:80px;">入口</th><th style="width:80px;">意图</th><th style="width:16%;">请求模型</th>
-        <th style="width:24%;">实际路由</th><th style="width:70px;">状态</th>
-        <th class="num" style="width:80px;">延迟</th><th class="num" style="width:90px;">tokens</th>
-      </tr></thead>
-      <tbody>${recent.map(r => {
-        const [cls, label] = STAT_BADGE[r.status] || ["err", r.status];
-        const route = r.provider ? `${escapeHtml(r.provider)}<span class="muted"> / </span>${escapeHtml(r.model)}` : '<span class="muted">未路由</span>';
-        const err = r.error ? `<div class="err-cell" title="${escapeHtml(r.error)}">${escapeHtml(r.error)}</div>` : "";
-        return `<tr>
-          <td class="muted mono">${escapeHtml(r.time)}</td>
-          <td class="muted ua-cell" title="${escapeHtml(r.client || "")}">${escapeHtml(r.client || "unknown")}</td>
-          <td class="muted">${escapeHtml(r.source || "-")}</td>
-          <td class="muted mono">${escapeHtml(r.intent || "–")}</td>
-          <td class="mono">${escapeHtml(r.requested || "-")}</td>
-          <td class="mono" title="${escapeHtml(scoreDetail(r.score))}">${route}${err}${r.score ? `<span class="muted"> · ${Number(r.score.score).toFixed(2)}</span>` : ""}</td>
-          <td><span class="badge ${cls}">${label}</span></td>
-          <td class="num">${r.latency_ms ? r.latency_ms + " ms" : "–"}</td>
-          <td class="num muted">${(r.tokens_in || 0) + (r.tokens_out || 0) || "–"}</td>
-        </tr>`;
-      }).join("")}</tbody>
-    </table>`;
-  localizeDom();
+  const table = ensureTable(recentHost,
+    '<tr><th style="width:140px;">时间</th><th style="width:110px;">客户端</th><th style="width:80px;">入口</th>' +
+    '<th style="width:80px;">意图</th><th style="width:16%;">请求模型</th>' +
+    '<th style="width:24%;">实际路由</th><th style="width:70px;">状态</th>' +
+    '<th class="num" style="width:80px;">延迟</th><th class="num" style="width:90px;">tokens</th></tr>');
+  const seenKeys = new Map();
+  const keyOf = r => {
+    const base = [r.time, r.client, r.source, r.requested, r.provider, r.model, r.status].join("|");
+    const n = (seenKeys.get(base) || 0) + 1;
+    seenKeys.set(base, n);
+    return base + "#" + n;
+  };
+  syncRows(table.querySelector("tbody"), recent, keyOf, r => {
+    const [cls, label] = STAT_BADGE[r.status] || ["err", r.status];
+    const route = r.provider ? `${escapeHtml(r.provider)}<span class="muted"> / </span>${escapeHtml(r.model)}` : '<span class="muted">未路由</span>';
+    const err = r.error ? `<div class="err-cell" title="${escapeHtml(r.error)}">${escapeHtml(r.error)}</div>` : "";
+    return `<td class="muted mono">${escapeHtml(r.time)}</td>` +
+      `<td class="muted ua-cell" title="${escapeHtml(r.client || "")}">${escapeHtml(r.client || "unknown")}</td>` +
+      `<td class="muted">${escapeHtml(r.source || "-")}</td>` +
+      `<td class="muted mono">${escapeHtml(r.intent || "–")}</td>` +
+      `<td class="mono">${escapeHtml(r.requested || "-")}</td>` +
+      `<td class="mono" title="${escapeHtml(scoreDetail(r.score))}">${route}${err}${r.score ? `<span class="muted"> · ${Number(r.score.score).toFixed(2)}</span>` : ""}</td>` +
+      `<td><span class="badge ${cls}">${label}</span></td>` +
+      `<td class="num">${r.latency_ms ? r.latency_ms + " ms" : "–"}</td>` +
+      `<td class="num muted">${(r.tokens_in || 0) + (r.tokens_out || 0) || "–"}</td>`;
+  });
 }
 
 /* ---------- fallback (failure-aware rerouting) ---------- */
@@ -1408,6 +1650,34 @@ if (menuBtn) menuBtn.onclick = () => {
   // No longer needed for sidebar layout
 };
 
+// Collapsible sidebar: default collapsed (set before first paint by the inline script
+// in index.html). The button toggles it and remembers the choice; when collapsed the
+// label text is gone, so each item gets a title so the icons can be identified.
+function sidebarCollapsed() {
+  return document.documentElement.getAttribute("data-sidebar") === "collapsed";
+}
+function applySidebar(collapsed, persist) {
+  document.documentElement.setAttribute("data-sidebar", collapsed ? "collapsed" : "expanded");
+  const btn = $("btnSidebarToggle");
+  if (btn) {
+    const label = tr(collapsed ? "展开侧边栏" : "折叠侧边栏");
+    btn.setAttribute("aria-label", label);
+    btn.title = label;
+  }
+  document.querySelectorAll(".sidebar-item[data-view]").forEach(a => {
+    const span = a.querySelector("span");
+    if (!span) return;
+    if (collapsed) a.title = span.textContent.trim();
+    else a.removeAttribute("title");
+  });
+  if (persist) {
+    try { localStorage.setItem("xylem.sidebar", collapsed ? "collapsed" : "expanded"); } catch (e) {}
+  }
+}
+const btnSidebarToggle = $("btnSidebarToggle");
+if (btnSidebarToggle) btnSidebarToggle.onclick = () => applySidebar(!sidebarCollapsed(), true);
+applySidebar(sidebarCollapsed(), false);
+
 document.querySelectorAll(".sidebar-item").forEach(item => {
   item.onclick = e => {
     e.preventDefault();
@@ -1418,12 +1688,13 @@ document.querySelectorAll(".sidebar-item").forEach(item => {
 
 // Direct entry: #stats opens the stats view; an unknown hash falls back to providers.
 // Support both old (#viewStats) and new (#stats) hash formats.
+// Applied synchronously (no timer): this script is parser-blocking at the end of
+// <body>, so the right view is active before the first paint. A deferred switch
+// made the page paint the default view first and then jump to the requested one.
 const rawHash = location.hash.slice(1);
 const hashView = rawHash.replace(/^view/, "").replace(/^./, c => c.toLowerCase());
 const initialView = VIEWS[hashView] ? hashView : "providers";
-if (initialView) {
-  setTimeout(() => showView(initialView), 100);
-}
+showView(initialView);
 
 document.addEventListener("click", e => {
   const t = e.target;

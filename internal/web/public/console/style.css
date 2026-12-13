@@ -889,3 +889,174 @@ table.stat-table {
 .ico-moon { display: none; }
 :root[data-theme="light"] .ico-sun { display: none; }
 :root[data-theme="light"] .ico-moon { display: block; }
+
+/* ---- cache detail modal ---- */
+.modal--wide { width: min(880px, 100%); }
+.cache-modal-head {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: var(--s-3);
+}
+.cache-modal-head h2 { margin: 0; font-size: var(--t-h3); }
+.cache-tabs {
+  display: flex; gap: var(--s-1);
+  border-bottom: 1px solid var(--line);
+  margin-bottom: var(--s-3);
+}
+.cache-tab {
+  appearance: none; background: transparent; border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--muted); font: inherit; font-size: var(--t-small); font-weight: 500;
+  padding: var(--s-1) var(--s-3); cursor: pointer;
+}
+.cache-tab:hover { color: var(--text-1); }
+.cache-tab.is-active { color: var(--text-1); border-bottom-color: var(--accent); }
+.cache-pane[hidden] { display: none; }
+.cache-section-title {
+  font-size: var(--t-small); font-weight: 600;
+  color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em;
+  margin: 0 0 var(--s-2);
+}
+.cache-table { width: 100%; border-collapse: collapse; font-size: var(--t-small); }
+.cache-table th, .cache-table td { padding: var(--s-1) var(--s-2); text-align: left; }
+.cache-table th { color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--line); }
+.cache-table td { border-bottom: 1px solid var(--line); }
+.cache-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.cache-table .mono { font-family: var(--mono); }
+.cache-hit-low { color: #ff8b8e; }
+.cache-hit-mid { color: #facc15; }
+.cache-hit-high { color: #4ade80; }
+.stat-card--clickable { cursor: pointer; transition: border-color var(--m-in) var(--ease); }
+.stat-card--clickable:hover { border-color: var(--accent); }
+
+/* ---- collapsible sidebar (default collapsed, state in <html data-sidebar>) ---- */
+.sidebar-header { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); }
+.sidebar-toggle {
+  appearance: none; flex: none;
+  width: 28px; height: 28px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; color: var(--muted);
+  border: 1px solid var(--line); border-radius: var(--r-md);
+  cursor: pointer;
+  transition: color var(--m-in) var(--ease), border-color var(--m-in) var(--ease);
+}
+.sidebar-toggle:hover { color: var(--ink); border-color: color-mix(in oklab, var(--ink) 25%, transparent); }
+.sidebar-toggle .ico { width: 16px; height: 16px; }
+:root[data-sidebar="collapsed"] .sidebar-toggle .ico { transform: rotate(180deg); }
+:root[data-sidebar="collapsed"] { --sidebar-w: 64px; }
+:root[data-sidebar="collapsed"] .sidebar-header {
+  flex-direction: column; gap: var(--s-2); padding: var(--s-4) var(--s-2);
+}
+:root[data-sidebar="collapsed"] .brand { justify-content: center; }
+:root[data-sidebar="collapsed"] .brand__name { display: none; }
+:root[data-sidebar="collapsed"] .sidebar-nav { padding: var(--s-3) var(--s-2); }
+:root[data-sidebar="collapsed"] .sidebar-item { justify-content: center; gap: 0; padding: 0; }
+:root[data-sidebar="collapsed"] .sidebar-item span { display: none; }
+:root[data-sidebar="collapsed"] .sidebar-footer { flex-direction: column; gap: var(--s-2); }
+:root[data-sidebar="collapsed"] #healthText { display: none; }
+
+/* ---- 大盘：不描边、不画分节线，只用留白和字号分层 ----
+ * 之前用 1px 线分节，横竖线一多就"穿梭"，读起来累。现在整页只有一块面，
+ * 分节靠间距，表格里只留极淡的行线（不是框）。 */
+.dash {
+  background: var(--card);
+  border: 0;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.dash .card,
+.dash .stat-card,
+.dash .provider {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  margin: 0;
+  padding: var(--s-5) var(--s-6);
+}
+/* 顶部 KPI：一排六格，只有留白，没有任何线 */
+.dash .stat-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--s-5);
+  padding: var(--s-6) var(--s-6) var(--s-3);
+}
+.dash .stat-grid .stat-card { padding: 0; }
+.dash .stat-label {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+.dash .stat-value {
+  margin-top: var(--s-2);
+  font-size: 30px;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-weight: var(--display-weight);
+}
+.dash .stat-sub { margin-top: var(--s-1); font-size: 12px; color: var(--muted); }
+.dash .stat-card--clickable:hover .stat-value { color: var(--accent); }
+/* 两栏：右边"最近请求"，中间不画竖线 */
+.dash .stats-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(400px, 1.05fr);
+  gap: 0;
+  margin: 0;
+  padding: 0 var(--s-6);
+  align-items: start;
+}
+.dash .stats-main,
+.dash .stats-side { gap: 0; min-width: 0; }
+.dash .stats-side { position: static; border: 0; }
+.dash .stats-main > .card:first-child,
+.dash .stats-side > .card:first-child { padding-top: var(--s-2); }
+/* 底部整宽：改道四格 + 改道明细 */
+.dash .stats-wide { padding: 0 var(--s-6) var(--s-5); }
+.dash .stats-wide .stat-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 0;
+}
+.dash .stats-wide .card { padding: var(--s-4) 0 var(--s-2); }
+/* 节标题：小、弱、字距略开，让数字和表格当主角 */
+.dash .card-title {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+/* 表格：没有框，只有极淡行线 */
+.dash .stat-table th {
+  border-bottom: 1px solid color-mix(in oklab, var(--ink) 8%, transparent);
+}
+.dash .stat-table td {
+  border-bottom: 1px solid color-mix(in oklab, var(--ink) 4%, transparent);
+}
+.dash .stat-table tr:last-child td { border-bottom: 0; }
+/* chips：淡底，不描边 */
+.dash .chip { border: 0; background: color-mix(in oklab, var(--ink) 5%, transparent); }
+/* 厂商页：整列表一块面，厂商之间只留白 */
+.dash .provider + .provider { padding-top: 0; }
+.dash .provider:last-child { padding-bottom: var(--s-6); }
+@media (max-width: 1200px) {
+  .dash .stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 1080px) {
+  .dash .stats-columns { grid-template-columns: 1fr; padding-bottom: var(--s-3); }
+  .dash #statRecent { max-height: none; }
+}
+@media (max-width: 700px) {
+  .dash .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dash .stats-wide .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dash .card, .dash .stat-card, .dash .provider { padding: var(--s-4); }
+  .dash .stat-grid { padding: var(--s-5) var(--s-4) var(--s-2); }
+  .dash .stats-columns { padding: 0 var(--s-4); }
+  .dash .stats-wide { padding: 0 var(--s-4) var(--s-4); }
+}
+
+/* 表格只留表头一条细线，行靠留白分；亮色主题也别再把 KPI 涂成一块块 */
+.dash .stat-table td {
+  border-bottom: 0;
+  padding: 10px var(--s-3);
+}
+.dash .stat-table tbody tr:hover td { background: color-mix(in oklab, var(--ink) 3%, transparent); }
+.dash .stat-table th { padding: var(--s-2) var(--s-3); }
+:root[data-theme="light"] .dash .stat-card { background: transparent; }

@@ -77,6 +77,19 @@ type IntentStatView struct {
 	AvgScore     float64 `json:"avg_score"`
 }
 
+// CacheStatView is one row of the per-provider / per-model cache breakdown.
+// HitRate is cached_in / prompt_tokens; 0 when prompt_tokens is 0.
+// CacheWrite is the total tokens written into the upstream cache on misses.
+type CacheStatView struct {
+	Name         string  `json:"name"`
+	Requests     int64   `json:"requests"`
+	HitRequests  int64   `json:"hit_requests"`
+	CachedIn     int64   `json:"cached_in"`
+	CacheWrite   int64   `json:"cache_write"`
+	PromptTokens int64   `json:"prompt_tokens"`
+	HitRate      float64 `json:"hit_rate"`
+}
+
 type StatsSnapshot struct {
 	Total      int64            `json:"total"`
 	OK         int64            `json:"ok"`
@@ -93,7 +106,11 @@ type StatsSnapshot struct {
 	// IntentStats carries the numerators behind by_intent: tokens, cache hits, errors and the average
 	// winning score per intent.
 	IntentStats map[string]IntentStatView `json:"intent_stats"`
-	Recent      []RequestLog              `json:"recent"`
+	// CacheByProvider and CacheByModel break down cache performance per provider and per model.
+	// Aggregated at read time from the in-memory counters; no extra persistence.
+	CacheByProvider []CacheStatView `json:"cache_by_provider"`
+	CacheByModel    []CacheStatView `json:"cache_by_model"`
+	Recent          []RequestLog    `json:"recent"`
 }
 
 // HealthView is the console-facing shape of one model's live health.
@@ -127,6 +144,15 @@ const (
 	statsWriteChunk = 512 << 10
 )
 
+// cacheAcc accumulates cache tokens for one provider or provider/model bucket.
+type cacheAcc struct {
+	requests     int64
+	hitRequests  int64 // requests where cached_in > 0
+	cachedIn     int64
+	cacheWrite   int64
+	promptTokens int64
+}
+
 var (
 	statsOnce   sync.Once
 	statsFileMu sync.Mutex
@@ -145,7 +171,10 @@ var (
 	statsModel  = map[string]int64{}
 	statsIntent = map[string]int64{}
 	intentStats = map[string]*IntentStat{}
-	statsRecent []RequestLog
+	// cacheByProv and cacheByModel aggregate cache tokens per provider and per provider/model.
+	cacheByProv  = map[string]*cacheAcc{}
+	cacheByModel = map[string]*cacheAcc{}
+	statsRecent  []RequestLog
 	// fallbacks accumulates the reroute counters (see FallbackReport).
 	fallbacks = newFallbackAgg()
 )
@@ -231,6 +260,36 @@ func applyStatLocked(l RequestLog) {
 		if l.Score != nil {
 			s.ScoreSum += l.Score.Score
 			s.ScoreSamples++
+		}
+	}
+	// Cache breakdown by provider and by provider/model.
+	if l.Provider != "" {
+		ca := cacheByProv[l.Provider]
+		if ca == nil {
+			ca = &cacheAcc{}
+			cacheByProv[l.Provider] = ca
+		}
+		ca.requests++
+		ca.promptTokens += int64(l.TokensIn)
+		ca.cachedIn += int64(l.CachedIn)
+		ca.cacheWrite += int64(l.CacheWrite)
+		if l.CachedIn > 0 {
+			ca.hitRequests++
+		}
+	}
+	if l.Provider != "" && l.Model != "" {
+		key := l.Provider + "/" + l.Model
+		ca := cacheByModel[key]
+		if ca == nil {
+			ca = &cacheAcc{}
+			cacheByModel[key] = ca
+		}
+		ca.requests++
+		ca.promptTokens += int64(l.TokensIn)
+		ca.cachedIn += int64(l.CachedIn)
+		ca.cacheWrite += int64(l.CacheWrite)
+		if l.CachedIn > 0 {
+			ca.hitRequests++
 		}
 	}
 	statsRecent = append(statsRecent, RequestLog{})
@@ -592,6 +651,8 @@ func GetStats() StatsSnapshot {
 	}
 	recent := make([]RequestLog, len(statsRecent))
 	copy(recent, statsRecent)
+	cacheProvViews := buildCacheViews(cacheByProv)
+	cacheModelViews := buildCacheViews(cacheByModel)
 	var health map[string]HealthView
 	if reg := loadRegistry(); reg != nil {
 		raw := reg.getHealthStats()
@@ -615,16 +676,46 @@ func GetStats() StatsSnapshot {
 		}
 	}
 	return StatsSnapshot{
-		Total:       statsTotal,
-		OK:          statsOK,
-		Err:         statsErr,
-		BySource:    cp(statsSource),
-		ByClient:    cp(statsClient),
-		ByProvider:  cp(statsProv),
-		ByModel:     cp(statsModel),
-		Health:      health,
-		ByIntent:    cp(statsIntent),
-		IntentStats: intentViews,
-		Recent:      recent,
+		Total:           statsTotal,
+		OK:              statsOK,
+		Err:             statsErr,
+		BySource:        cp(statsSource),
+		ByClient:        cp(statsClient),
+		ByProvider:      cp(statsProv),
+		ByModel:         cp(statsModel),
+		Health:          health,
+		ByIntent:        cp(statsIntent),
+		IntentStats:     intentViews,
+		CacheByProvider: cacheProvViews,
+		CacheByModel:    cacheModelViews,
+		Recent:          recent,
 	}
+}
+
+// buildCacheViews converts the internal cacheAcc map into a sorted slice of CacheStatView.
+// Sorted by requests descending so the frontend can show the busiest buckets first.
+func buildCacheViews(m map[string]*cacheAcc) []CacheStatView {
+	out := make([]CacheStatView, 0, len(m))
+	for name, ca := range m {
+		var hitRate float64
+		if ca.promptTokens > 0 {
+			hitRate = float64(ca.cachedIn) / float64(ca.promptTokens)
+		}
+		out = append(out, CacheStatView{
+			Name:         name,
+			Requests:     ca.requests,
+			HitRequests:  ca.hitRequests,
+			CachedIn:     ca.cachedIn,
+			CacheWrite:   ca.cacheWrite,
+			PromptTokens: ca.promptTokens,
+			HitRate:      hitRate,
+		})
+	}
+	// Sort by requests descending.
+	for i := 1; i < len(out); i++ {
+		for j := i; j > 0 && out[j].Requests > out[j-1].Requests; j-- {
+			out[j], out[j-1] = out[j-1], out[j]
+		}
+	}
+	return out
 }

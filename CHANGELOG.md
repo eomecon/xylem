@@ -15,9 +15,18 @@
 ### 新增
 - **上游请求带上项目标识，进厂商归因池**：所有发往厂商的请求（OpenAI 兼容、Anthropic、两种流式）都带 `HTTP-Referer: https://github.com/eomecon/xylem`、`X-OpenRouter-Title: xylem`（现行头名，`X-Title` 同时保留作兼容）、`X-OpenRouter-Categories: cli-agent,programming-app`，不发送 `X-OpenRouter-App-Visibility`，因此 OpenRouter 会为 xylem 建**公开** app 页并计入排行榜。这些头由网关**覆盖**客户端传值：网关才是发起调用的那个 app，客户端不能把流量记到自己名下（非归因头照常透传）。
 - **`User-Agent` 带上版本**：`xylem-gateway/<version>`（版本经新增的 `internal/version` 在链接期注入），厂商侧排障与用量面板都按 UA 识别集成方。
+- **缓存命中按厂商与模型细分**：`/api/stats` 新增 `cache_by_provider` / `cache_by_model`——每个厂商与模型各自的请求数、命中请求、缓存读入、缓存写入、prompt 总量与命中率；控制台点「缓存命中」概览卡即弹窗，按厂商 / 按模型两个页签列出，命中率低于 30% 标红、低于 60% 标黄。
+- **「最近 tokens」明细弹窗**：点概览的 tokens 卡，按厂商与按模型两个页签看输入 / 输出 / 合计与占比，不再只是一个数字。
+
+### 变更
+- **统计页收成一体化大盘**：原来一墙卡片合并成一块面板，分节只靠留白——KPI 六格无边框无线条，表格只保留表头一条细线，厂商页与设置页同一套（≤1200 / ≤700 依次收列），小屏与大屏同一副样子。
+- **侧边栏默认折叠**：任何宽度（含大屏）首次访问都是 64px 图标栏，点按钮展开到 240px 并记住选择（`localStorage.xylem.sidebar`），折叠时菜单项用 `title` 补回文字。
 
 ### 修复
 - **流式回答被渲染成两遍**：三种流式帧格式（`ChatStream` / `AnthropicStream` / `ResponsesStream`）的收尾改为幂等——终止帧（`[DONE]` / `message_stop` / `response.completed`）只发一次；`ErrNotStreamable` 回退在已经有分块送达客户端时只收尾、不再重放整条答案。
+- **数据刷新时卡片还在一条条重建**：概览卡片、近期请求、意图与客户端芯片改为就地更新——只在值变化时写 DOM，行与芯片按 key 复用，轮询不再整块 `innerHTML` 重建。
+- **刷新页面先跳到第一个菜单再跳回**：首帧的内联脚本同时点亮内容视图与侧栏高亮，去掉初始化的 `setTimeout` 与模板里硬编码的 `active`。
+- **英文模式下轮询后标签回落中文**：卡片标签、副标题改走 `tr()`，组合文案（最近 N 条合计、输入缓存 X / Y）按当前语言拼接。
 
 ## [2.8.0] - 2026-12-12
 

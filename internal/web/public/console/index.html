@@ -6,7 +6,8 @@
 <title>Xylem Gateway — 控制台</title>
 <link rel="icon" type="image/svg+xml" href="/ui/favicon.svg">
 <link rel="stylesheet" href="/ui/console/style.css">
-<script>try{var t=localStorage.getItem('xylem.theme');if(!t){t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}document.documentElement.setAttribute('data-theme',t);}catch(e){document.documentElement.setAttribute('data-theme','dark');}</script>
+<script>try{var t=localStorage.getItem('xylem.theme');if(!t){t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}document.documentElement.setAttribute('data-theme',t);}catch(e){document.documentElement.setAttribute('data-theme','dark');}
+try{var sb=localStorage.getItem('xylem.sidebar');document.documentElement.setAttribute('data-sidebar',sb==='expanded'?'expanded':'collapsed');}catch(e){document.documentElement.setAttribute('data-sidebar','collapsed');}</script>
 </head>
 <body>
 <div class="admin-layout">
@@ -17,9 +18,12 @@
         <img class="brand__mark" src="/ui/favicon.svg" alt="" width="24" height="24">
         <span class="brand__name">Xylem Gateway</span>
       </a>
+      <button class="sidebar-toggle" id="btnSidebarToggle" type="button" aria-label="展开侧边栏" title="展开侧边栏">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
     </div>
     <nav class="sidebar-nav">
-      <a class="sidebar-item active" href="#providers" data-view="providers">
+      <a class="sidebar-item" href="#providers" data-view="providers">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6 6h.01M6 18h.01"/></svg>
         <span>厂商与模型</span>
       </a>
@@ -53,7 +57,7 @@
   <!-- main content -->
   <main class="main-content">
     <!-- ============ 配置：厂商与模型 ============ -->
-    <div id="viewProviders" class="view active">
+    <div id="viewProviders" class="view">
       <div class="page-head">
         <h1>厂商与模型</h1>
         <p class="crumb">管理已接入的 AI 厂商与模型，调整路由顺序</p>
@@ -68,7 +72,9 @@
           </button>
         </div>
       </div>
-      <div id="providerList"><div class="loading">加载中…</div></div>
+      <div class="dash" id="providerDash">
+        <div id="providerList"><div class="loading">加载中…</div></div>
+      </div>
     </div>
 
     <!-- ============ 数据：请求统计 ============ -->
@@ -84,40 +90,42 @@
           <button class="btn btn--secondary btn--sm" id="btnRefreshStats" type="button">刷新</button>
         </div>
       </div>
-      <div class="stat-grid" id="statGrid"></div>
-      <div class="stats-columns">
-        <div class="stats-main">
-          <div class="card">
-            <h3 class="card-title">按客户端分布</h3>
-            <div class="chip-row" id="statClients"><span class="muted">暂无请求</span></div>
+      <div class="dash">
+        <div class="stat-grid" id="statGrid"></div>
+        <div class="stats-columns">
+          <div class="stats-main">
+            <div class="card">
+              <h3 class="card-title">按客户端分布</h3>
+              <div class="chip-row" id="statClients"><span class="muted">暂无请求</span></div>
+            </div>
+            <div class="card">
+              <h3 class="card-title">按意图分布</h3>
+              <div id="statIntents" class="table-scroll"><span class="muted">暂无请求</span></div>
+            </div>
+            <div class="card">
+              <h3 class="card-title">按模型分布</h3>
+              <div class="chip-row" id="statModels"><span class="muted">暂无请求</span></div>
+            </div>
+            <div class="card">
+              <h3 class="card-title">模型健康度</h3>
+              <div id="statHealth" class="table-scroll"><span class="muted">暂无数据</span></div>
+            </div>
           </div>
-          <div class="card">
-            <h3 class="card-title">按意图分布</h3>
-            <div id="statIntents" class="table-scroll"><span class="muted">暂无请求</span></div>
+          <div class="stats-side">
+            <div class="card">
+              <h3 class="card-title">最近请求</h3>
+              <div id="statRecent" class="table-scroll"><div class="loading">加载中…</div></div>
+            </div>
           </div>
-          <div class="card">
-            <h3 class="card-title">按模型分布</h3>
-            <div class="chip-row" id="statModels"><span class="muted">暂无请求</span></div>
-          </div>
-          <div class="card">
-            <h3 class="card-title">模型健康度</h3>
-            <div id="statHealth" class="table-scroll"><span class="muted">暂无数据</span></div>
-          </div>
+        </div>
+        <div class="stats-wide">
           <div class="stat-grid" id="fallbackGrid"></div>
           <div class="card">
             <h3 class="card-title">改道明细</h3>
             <div id="statFallback" class="table-scroll"></div>
           </div>
         </div>
-        <div class="stats-side">
-          <div class="card">
-            <h3 class="card-title">最近请求</h3>
-            <div id="statRecent" class="table-scroll"><div class="loading">加载中…</div></div>
-          </div>
-        </div>
       </div>
-    </div>
-
     <!-- ============ 配置：设置 ============ -->
     <div id="viewSettings" class="view">
       <div class="page-head">
@@ -125,35 +133,37 @@
         <p class="crumb">平台鉴权密钥、工具包</p>
       </div>
 
-      <div class="card">
-        <h3 class="card-title">平台密钥</h3>
-        <p class="card-desc">设置后，客户端请求网关时必须携带这个 key。网关再用各厂商已保存的 key 转发上游，客户端接触不到上游 key。留空表示不鉴权。</p>
-        <div class="key-input" style="max-width:440px;">
-          <label class="field-label-visible" for="platformKey">输入新密钥</label>
-          <input id="platformKey" type="password" placeholder="输入新密钥…" autocomplete="off">
-          <button class="btn btn--ghost btn--sm" id="btnTogglePlatformKey" type="button">显示</button>
-        </div>
-        <div class="form-actions" style="margin-top:12px;">
-          <button class="btn btn--primary" id="btnSavePlatformKey" type="button">保存密钥</button>
-          <button class="btn btn--secondary" id="btnGenPlatformKey" type="button">生成随机密钥</button>
-          <button class="btn btn--danger" id="btnClearPlatformKey" type="button">清除</button>
-          <span id="platformKeyHint" class="muted form-hint"></span>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="section-head">
-          <h3 class="card-title">工具包</h3>
-          <div class="section-head__actions">
-            <span class="count-badge" id="skillCount">0</span>
-            <button id="btnSyncToolkit" class="btn btn--secondary btn--sm" type="button">从 GitHub 同步</button>
-            <input type="file" id="fileImport" accept=".json,.md" hidden>
-            <button id="btnChooseFile" class="btn btn--secondary btn--sm" type="button">离线导入</button>
+      <div class="dash">
+        <div class="card">
+          <h3 class="card-title">平台密钥</h3>
+          <p class="card-desc">设置后，客户端请求网关时必须携带这个 key。网关再用各厂商已保存的 key 转发上游，客户端接触不到上游 key。留空表示不鉴权。</p>
+          <div class="key-input" style="max-width:440px;">
+            <label class="field-label-visible" for="platformKey">输入新密钥</label>
+            <input id="platformKey" type="password" placeholder="输入新密钥…" autocomplete="off">
+            <button class="btn btn--ghost btn--sm" id="btnTogglePlatformKey" type="button">显示</button>
+          </div>
+          <div class="form-actions" style="margin-top:12px;">
+            <button class="btn btn--primary" id="btnSavePlatformKey" type="button">保存密钥</button>
+            <button class="btn btn--secondary" id="btnGenPlatformKey" type="button">生成随机密钥</button>
+            <button class="btn btn--danger" id="btnClearPlatformKey" type="button">清除</button>
+            <span id="platformKeyHint" class="muted form-hint"></span>
           </div>
         </div>
+
+        <div class="card">
+          <div class="section-head">
+            <h3 class="card-title">工具包</h3>
+            <div class="section-head__actions">
+              <span class="count-badge" id="skillCount">0</span>
+              <button id="btnSyncToolkit" class="btn btn--secondary btn--sm" type="button">从 GitHub 同步</button>
+              <input type="file" id="fileImport" accept=".json,.md" hidden>
+              <button id="btnChooseFile" class="btn btn--secondary btn--sm" type="button">离线导入</button>
+            </div>
+          </div>
         <p class="card-desc">当前工具包源目录：<span class="mono" id="toolkitPath">未配置</span></p>
         <span id="importStatus" class="muted form-hint" role="status"></span>
-        <div id="skillList"><div class="loading">加载中…</div></div>
+          <div id="skillList"><div class="loading">加载中…</div></div>
+        </div>
       </div>
     </div>
   </main>
@@ -201,6 +211,41 @@
       <button class="btn btn--secondary" id="btnCancelModel" type="button">取消</button>
       <button class="btn btn--primary" id="btnConfirmModel" type="button">添加</button>
     </div>
+  </div>
+</div>
+
+<!-- cache detail modal -->
+<div id="cacheModalBackdrop" class="modal-backdrop">
+  <div class="modal modal--wide" role="dialog" aria-modal="true" aria-labelledby="cacheModalTitle">
+    <div class="cache-modal-head">
+      <h2 id="cacheModalTitle">缓存命中明细</h2>
+      <button class="btn btn--ghost btn--icon" id="btnCloseCacheModal" type="button" aria-label="关闭">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="cache-tabs" role="tablist">
+      <button class="cache-tab is-active" type="button" role="tab" data-tab="provider">按厂商</button>
+      <button class="cache-tab" type="button" role="tab" data-tab="model">按模型</button>
+    </div>
+    <div class="cache-pane" data-pane="provider" role="tabpanel"><div id="cacheByProvider"></div></div>
+    <div class="cache-pane" data-pane="model" role="tabpanel" hidden><div id="cacheByModel"></div></div>
+  </div>
+</div>
+
+<div id="tokensModalBackdrop" class="modal-backdrop">
+  <div class="modal modal--wide" role="dialog" aria-modal="true" aria-labelledby="tokensModalTitle">
+    <div class="cache-modal-head">
+      <h2 id="tokensModalTitle">最近 tokens 明细</h2>
+      <button class="btn btn--ghost btn--icon" id="btnCloseTokensModal" type="button" aria-label="关闭">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="cache-tabs" role="tablist">
+      <button class="cache-tab is-active" type="button" role="tab" data-tab="provider">按厂商</button>
+      <button class="cache-tab" type="button" role="tab" data-tab="model">按模型</button>
+    </div>
+    <div class="cache-pane" data-pane="provider" role="tabpanel"><div id="tokensByProvider"></div></div>
+    <div class="cache-pane" data-pane="model" role="tabpanel" hidden><div id="tokensByModel"></div></div>
   </div>
 </div>
 
@@ -277,6 +322,22 @@
     </div>
   </div>
 </div>
+<script>
+// 首次绘制前就把「视图内容 + 侧栏高亮」按 URL hash 定好。
+// 这段脚本没有网络请求，解析到即执行；若是等外部 app.js 再切，
+// 页面会先画默认视图（厂商）再跳过去，看起来像闪一下。
+(function () {
+  var items = document.querySelectorAll(".sidebar-item[data-view]");
+  var byView = {};
+  for (var i = 0; i < items.length; i++) byView[items[i].getAttribute("data-view")] = items[i];
+  var h = (location.hash || "").slice(1).replace(/^view/, "");
+  var v = h ? h.charAt(0).toLowerCase() + h.slice(1) : "providers";
+  if (!byView[v]) v = "providers";
+  for (var k in byView) byView[k].classList.toggle("active", k === v);
+  var el = document.getElementById("view" + v.charAt(0).toUpperCase() + v.slice(1));
+  if (el) el.classList.add("active");
+})();
+</script>
 <script src="/ui/console/app.js"></script>
 </body>
 </html>
