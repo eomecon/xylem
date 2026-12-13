@@ -166,6 +166,10 @@ make stable-docker
 打 `v*` tag 触发 Actions，交叉编译 darwin/linux/windows × amd64/arm64，产出 `xylem_<os>_<arch>.tar.gz`
 与 `checksums.txt`。完整流程见 [docs/dev/release.md](https://eomecon.com/zh/docs/xylem/dev-release)，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
+## AI 辅助说明
+
+本项目由 AI 辅助开发（代码、文档、测试）。使用时请自行检查与验证，AI 生成内容可能存在错误或不完整。
+
 ## License
 
 MIT License - see [LICENSE](LICENSE) for details.

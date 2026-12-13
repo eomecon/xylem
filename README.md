@@ -116,9 +116,9 @@ Pushing a `v*` tag triggers Actions, cross-compiling darwin/linux/windows × amd
 `xylem_<os>_<arch>.tar.gz` plus `checksums.txt`. Full flow: [docs/release.md](https://eomecon.com/en/docs/xylem/dev-release);
 changes: [CHANGELOG.en.md](CHANGELOG.md).
 
-## AI 辅助说明
+## AI Assistance Notice
 
-本项目由 AI 辅助开发（代码、文档、测试）。使用时请自行检查与验证，AI 生成内容可能存在错误或不完整。
+This project is developed with AI assistance (code, documentation, tests). Please verify and validate on your own when using it. AI-generated content may contain errors or be incomplete.
 
 ## License
 
