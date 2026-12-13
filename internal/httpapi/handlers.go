@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/eomecon/xylem/internal/core"
 	"github.com/eomecon/xylem/internal/i18n"
@@ -39,6 +40,34 @@ func ListModels(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, resp)
 }
 
+// sessionHeaders are the explicit session-identity headers the loop breaker
+// understands (level 1 of its three-level fallback). http.Header.Get is
+// case-insensitive, so X-Session-Id covers the X-Session-ID spelling too.
+var sessionHeaders = []string{
+	"X-Session-Id", "X-Opencode-Session", "X-Conversation-Id",
+	"X-Claude-Code-Session-Id", "X-Claude-Session-Id",
+}
+
+// extractSessionKey returns the client's session identity, or "" when the
+// request carries none (the breaker then falls back to its feature hash).
+func extractSessionKey(r *http.Request) string {
+	for _, h := range sessionHeaders {
+		if v := r.Header.Get(h); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// applyBreakerHeaders copies the loop-breaker request knobs — session identity
+// and the client-side opt-out — from the HTTP request onto a decoded request.
+func applyBreakerHeaders(r *http.Request, req *core.ChatRequest) {
+	req.SessionKey = extractSessionKey(r)
+	if strings.EqualFold(r.Header.Get("X-Xylem-Breaker"), "off") {
+		req.BreakerOff = true
+	}
+}
+
 // ChatCompletions POST /v1/chat/completions
 func ChatCompletions(w http.ResponseWriter, r *http.Request) {
 	client, _ := core.DetectClient(r)
@@ -56,6 +85,7 @@ func ChatCompletions(w http.ResponseWriter, r *http.Request) {
 	req.Source = "openai"
 	req.Client = client
 	req.Headers = core.ExtractAuthHeaders(r)
+	applyBreakerHeaders(r, req)
 	if req.Stream {
 		StreamChatCompletions(w, req)
 		return
@@ -91,6 +121,7 @@ func Messages(w http.ResponseWriter, r *http.Request) {
 	chat.Source = "anthropic"
 	chat.Client = client
 	chat.Headers = core.ExtractAuthHeaders(r)
+	applyBreakerHeaders(r, chat)
 	if req.Stream {
 		StreamMessages(w, chat, req.Model)
 		return

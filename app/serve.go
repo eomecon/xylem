@@ -15,6 +15,9 @@ import (
 // Routes live in routes/routes.json and are turned into mount(mux) by
 // `make gen`; this file only owns the server lifecycle.
 func serveApp(addr string) error {
+	// The loop breaker keeps a process-lifetime cleanup goroutine; stop it on
+	// the one orderly exit this server has (ListenAndServe returning).
+	defer core.StopBreaker()
 	if err := attachRemoteConfig(); err != nil {
 		return err
 	}

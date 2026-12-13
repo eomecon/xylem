@@ -98,6 +98,18 @@
 - `GET /api/config` 返回时对厂商 `api_key` 打掩码；保存时掩码值保留原值
 - 厂商 key 不要提交、不要打印、不要写进日志
 
+## 死循环熔断
+
+同一会话连续 4 轮发出完全相同的工具调用时，网关直接返回一条合成回复（正文含
+`XYLEM_LOOP_BREAKER`），提示模型换思路，不再请求上游。
+
+- 会话识别顺序：`X-Session-Id` / `X-Opencode-Session` / `X-Conversation-Id` /
+  `X-Claude-Code-Session-Id` / `X-Claude-Session-Id` 头 → 客户端特征哈希（客户端 + 工具 + 首条用户消息）→ 识别不出就不熔断
+- 客户端可用 `X-Xylem-Breaker: off` 对单次请求关闭
+- 部署侧用 `XYLEM_BREAKER_ENABLED=false`（`0` / `off` / `no` 同义）整体关闭；不设即默认开启
+- 熔断后进入 90 秒冷却期，期间继续拦截；冷却结束先放行一次，窗口重新计数
+- 会话状态存在内存里，闲置 10 分钟后由后台清理
+
 ## 迁移
 
 旧版本把 `config.json` 放在仓库根目录。启动时若发现旧文件且 `~/.xylem/config.json` 不存在，
