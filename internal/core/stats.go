@@ -47,6 +47,10 @@ type RequestLog struct {
 	// Breaker is the loop-breaker rule that intercepted this request ("loop" when 4 consecutive
 	// identical tool calls were detected). Empty when the breaker did not fire.
 	Breaker string `json:"breaker,omitempty"`
+	// KnowledgeInjected is how many historical fixes the gateway prepended to the
+	// request before forwarding it. Absent/0 on requests with no tool error and on
+	// lines written before this was tracked.
+	KnowledgeInjected int `json:"knowledge_injected,omitempty"`
 }
 
 // IntentStat aggregates one intent's traffic. Every ratio the console shows has its numerator here
@@ -416,6 +420,9 @@ func RecordRequest(req *ChatRequest, resp *ChatResponse, err error, d time.Durat
 	}
 	if req != nil && req.Breaker != "" {
 		l.Breaker = req.Breaker
+	}
+	if req != nil {
+		l.KnowledgeInjected = req.KnowledgeInjected
 	}
 	recordStat(l)
 }

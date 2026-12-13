@@ -19,6 +19,7 @@ type configFile struct {
 	Storage    StorageConfig    `json:"storage,omitempty"`
 	Cache      CacheConfig      `json:"cache,omitempty"`
 	Trajectory TrajectoryConfig `json:"trajectory,omitempty"`
+	Knowledge  KnowledgeConfig  `json:"knowledge,omitempty"`
 }
 
 // CacheConfig is the `cache` section of config.json: how the gateway treats upstream prefix caching
@@ -143,6 +144,7 @@ func (r *ModelRegistry) refresh() {
 	r.Storage = c.Storage
 	r.Cache = c.Cache
 	r.Trajectory = c.Trajectory
+	r.Knowledge = c.Knowledge
 	if r.rr == nil {
 		r.rr = map[string]*uint64{}
 	}
@@ -232,7 +234,7 @@ func maskKey(k string) string {
 }
 
 func configToFile(reg *ModelRegistry) configFile {
-	cf := configFile{Language: reg.Language, Providers: []ProviderConfig{}, Routing: reg.Routing, Storage: reg.Storage, Cache: reg.Cache, Trajectory: reg.Trajectory}
+	cf := configFile{Language: reg.Language, Providers: []ProviderConfig{}, Routing: reg.Routing, Storage: reg.Storage, Cache: reg.Cache, Trajectory: reg.Trajectory, Knowledge: reg.Knowledge}
 	cf.APIKey = maskKey(reg.PlatformKey)
 	// Provider priority IS the array order, so write providerOrder first; anything missing from it
 	// (e.g. a provider added behind our back) is appended in name order instead of being dropped.

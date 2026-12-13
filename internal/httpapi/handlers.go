@@ -86,6 +86,7 @@ func ChatCompletions(w http.ResponseWriter, r *http.Request) {
 	req.Client = client
 	req.Headers = core.ExtractAuthHeaders(r)
 	applyBreakerHeaders(r, req)
+	req.Ctx = r.Context()
 	if req.Stream {
 		StreamChatCompletions(w, req)
 		return
@@ -122,6 +123,7 @@ func Messages(w http.ResponseWriter, r *http.Request) {
 	chat.Client = client
 	chat.Headers = core.ExtractAuthHeaders(r)
 	applyBreakerHeaders(r, chat)
+	chat.Ctx = r.Context()
 	if req.Stream {
 		StreamMessages(w, chat, req.Model)
 		return

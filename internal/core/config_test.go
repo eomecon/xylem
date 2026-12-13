@@ -70,3 +70,43 @@ func TestDefaultRegistryPathRespectsEnv(t *testing.T) {
 		t.Fatalf("env override ignored: %s", got)
 	}
 }
+
+// TestRefreshReloadsKnowledgeSection covers the hot-reload gap: a config file
+// edit to the knowledge section must take effect without restarting the
+// gateway, exactly like the trajectory section already did.
+func TestRefreshReloadsKnowledgeSection(t *testing.T) {
+	reg, path := newTestRegistry(t)
+	// The fixture has no knowledge section, so the documented default applies.
+	if c := reg.KnowledgeConfig(); !c.IsEnabled() || c.MinConfidenceOrDefault() != defaultKnowledgeMinConfidence {
+		t.Fatalf("default knowledge config = %+v, want enabled with default confidence", c)
+	}
+
+	reloaded := `{
+  "providers": [{
+    "name": "openai-gpt",
+    "api_type": "openai",
+    "base_url": "http://127.0.0.1:1",
+    "timeout_ms": 5000,
+    "models": [{"name":"gpt-4o","display":"GPT-4o","quality":0.9,"cost":0.1,"latency_ms":700,"max_context":100000}]
+  }],
+  "knowledge": {"enabled": false, "min_confidence": 0.8, "max_injects": 7, "cross_repo": true}
+}`
+	if err := os.WriteFile(path, []byte(reloaded), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reg.refresh()
+
+	c := reg.KnowledgeConfig()
+	if c.IsEnabled() {
+		t.Fatal("knowledge.enabled = false in the reloaded file, registry still reports enabled")
+	}
+	if c.MinConfidenceOrDefault() != 0.8 {
+		t.Fatalf("min_confidence = %.2f, want 0.8", c.MinConfidenceOrDefault())
+	}
+	if c.MaxInjectsOrDefault() != 7 {
+		t.Fatalf("max_injects = %d, want 7", c.MaxInjectsOrDefault())
+	}
+	if !c.CrossRepoAllowed() {
+		t.Fatal("cross_repo = true in the reloaded file, registry still reports it off")
+	}
+}
