@@ -80,7 +80,7 @@ xylem status                           # 网关状态 / 可用模型 / 各 Agent
 ```
 
 写入目标：Claude Code → `~/.claude/settings.json`；Codex CLI → `~/.codex/config.toml`；
-写入前自动备份为 `*.bak-<时间戳>`。从源码构建见 [开发文档](docs/dev/development.md)。
+写入前自动备份为 `*.bak-<时间戳>`。从源码构建见 [开发文档](https://eomecon.com/zh/docs/xylem/dev-development)。
 
 **（可选）Docker 一键启动**
 
@@ -93,7 +93,7 @@ make stable-docker
 ```
 
 `make stable-docker` 会自动创建 `.env`、构建 `xylem-gateway:stable` 镜像并启动容器。
-网关监听 `:10178`，SurrealDB 监听 `:20202`。详见 [SurrealDB 启动指南](docs/guide/surrealdb.md)。
+网关监听 `:10178`，SurrealDB 监听 `:20202`。详见 [SurrealDB 启动指南](https://eomecon.com/zh/docs/xylem/guide-surrealdb)。
 只想写代码调试、不想动正式数据时，用 `make dev`（本地二进制，`:10179`，数据在 `~/.xylem-verify`）。
 
 **SurrealDB 集成（默认开启）**
@@ -101,7 +101,7 @@ make stable-docker
 请求日志的结构化查询、实时订阅、14 天历史保留、执行轨迹与知识库都走 SurrealDB，默认开启；
 连不上数据库时自动降级回文件账本（`stats.jsonl` / `trajectory.jsonl`），网关照常服务，
 显式写 `storage.surrealdb.enable: false` 才关闭。部署有 docker-compose 全栈与本地两种方式，
-步骤、配置字段、认证与排错见 [SurrealDB 集成：启动指南](docs/guide/surrealdb.md)。
+步骤、配置字段、认证与排错见 [SurrealDB 集成：启动指南](https://eomecon.com/zh/docs/xylem/guide-surrealdb)。
 
 ## 支持矩阵
 
@@ -130,15 +130,15 @@ make stable-docker
 
 | 分类 | 文档 | 内容 |
 |---|---|---|
-| 使用 | [配置](docs/guide/configuration.md) | `~/.xylem/config.json` 字段、权限、迁移 |
-| 使用 | [CLI](docs/guide/cli.md) | 子命令、参数优先级、写入位置 |
-| 使用 | [排错](docs/guide/troubleshooting.md) | 常见问题与已知坑 |
-| 使用 | [SurrealDB](docs/guide/surrealdb.md) | Docker Compose / 本地两种启动、配置字段、认证与排错 |
-| 设计 | [架构](docs/design/architecture.md) | 数据流、分层职责、目录约定、生成物 |
-| 设计 | [协议入口](docs/design/protocols.md) | 三套入口、请求转换、SSE、鉴权现状 |
-| 设计 | [路由](docs/design/routing.md) | 寻址方式、优先级、兜底、停用开关 |
-| 开发 | [开发](docs/dev/development.md) | 工具链、构建、加路由、代码规范 |
-| 开发 | [发布](docs/dev/release.md) | 版本号、tag 流程、发布正文 |
+| 使用 | [配置](https://eomecon.com/zh/docs/xylem/guide-configuration) | `~/.xylem/config.json` 字段、权限、迁移 |
+| 使用 | [CLI](https://eomecon.com/zh/docs/xylem/guide-cli) | 子命令、参数优先级、写入位置 |
+| 使用 | [排错](https://eomecon.com/zh/docs/xylem/guide-troubleshooting) | 常见问题与已知坑 |
+| 使用 | [SurrealDB](https://eomecon.com/zh/docs/xylem/guide-surrealdb) | Docker Compose / 本地两种启动、配置字段、认证与排错 |
+| 设计 | [架构](https://eomecon.com/zh/docs/xylem/design-architecture) | 数据流、分层职责、目录约定、生成物 |
+| 设计 | [协议入口](https://eomecon.com/zh/docs/xylem/design-protocols) | 三套入口、请求转换、SSE、鉴权现状 |
+| 设计 | [路由](https://eomecon.com/zh/docs/xylem/design-routing) | 寻址方式、优先级、兜底、停用开关 |
+| 开发 | [开发](https://eomecon.com/zh/docs/xylem/dev-development) | 工具链、构建、加路由、代码规范 |
+| 开发 | [发布](https://eomecon.com/zh/docs/xylem/dev-release) | 版本号、tag 流程、发布正文 |
 
 ## 安全边界
 
@@ -158,7 +158,7 @@ make stable-docker
 ## 发布
 
 打 `v*` tag 触发 Actions，交叉编译 darwin/linux/windows × amd64/arm64，产出 `xylem_<os>_<arch>.tar.gz`
-与 `checksums.txt`。完整流程见 [docs/dev/release.md](docs/dev/release.md)，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+与 `checksums.txt`。完整流程见 [docs/dev/release.md](https://eomecon.com/zh/docs/xylem/dev-release)，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## License
 

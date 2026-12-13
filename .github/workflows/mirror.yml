@@ -109,6 +109,25 @@ jobs:
           MIRROR_GITCODE_URL: https://oauth2:${{ secrets.GITCODE_TOKEN }}@gitcode.com/eomecon/xylem.git
         run: ./scripts/publish-readme.sh
 
+      - name: Sync docs to the website
+        if: github.event_name != 'schedule'
+        env:
+          WEBSITE_PAT: ${{ secrets.WEBSITE_PAT }}
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          git clone -q --depth 1 "https://x-access-token:${WEBSITE_PAT}@github.com/eomecon/website.git" "$tmp/website"
+          ./scripts/sync-docs-to-website.sh "$tmp/website"
+          git -C "$tmp/website" add src/content/docs
+          if git -C "$tmp/website" status --porcelain -- src/content/docs | grep -q .; then
+            git -C "$tmp/website" -c user.name=eomecon -c user.email=eomecon@users.noreply.github.com \
+              commit -q -m "docs(xylem): 同步文档（来自 xylem 仓）"
+            git -C "$tmp/website" push -q origin HEAD && echo "docs synced to website"
+          else
+            echo "docs already current on website"
+          fi
+          rm -rf "$tmp"
+
       - name: Summary
         if: always()
         env:

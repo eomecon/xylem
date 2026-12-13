@@ -63,7 +63,7 @@ xylem status                           # gateway status / models / current agent
 ```
 
 Write targets: Claude Code → `~/.claude/settings.json`; Codex CLI → `~/.codex/config.toml`.
-Both are backed up to `*.bak-<timestamp>` first. Building from source: [docs/dev/development.md](docs/dev/development.md) (Chinese).
+Both are backed up to `*.bak-<timestamp>` first. Building from source: [docs/dev/development.md](https://eomecon.com/en/docs/xylem/dev-development) (Chinese).
 
 **(Optional) Docker one-command startup**
 
@@ -77,7 +77,7 @@ make stable-docker
 
 `make stable-docker` auto-creates `.env`, builds the `xylem-gateway:stable` image and starts containers.
 Gateway listens on `:10178`, SurrealDB on `:20202`. For local coding without touching production data, use
-`make dev` (local binary, `:10179`, data in `~/.xylem-verify`). See [SurrealDB startup guide](docs/guide/surrealdb.md) (Chinese).
+`make dev` (local binary, `:10179`, data in `~/.xylem-verify`). See [SurrealDB startup guide](https://eomecon.com/en/docs/xylem/guide-surrealdb) (Chinese).
 
 ## Documentation
 
@@ -87,15 +87,15 @@ The documents below are written in Chinese for now — English translations are 
 
 | Document | Contents |
 |---|---|
-| [Architecture](docs/design/architecture.md) | Data flow, layering, layout, generated files |
-| [Protocols](docs/design/protocols.md) | Three entrypoints, request translation, SSE, auth status |
-| [Routing](docs/design/routing.md) | Addressing modes, priority, fallback, disable switches |
-| [Configuration](docs/guide/configuration.md) | `~/.xylem/config.json` fields, permissions, migration |
-| [CLI](docs/guide/cli.md) | Subcommands, argument precedence, write locations |
-| [Development](docs/dev/development.md) | Toolchain, build, adding routes, code conventions |
-| [Release](docs/dev/release.md) | Versioning, tag flow, release notes |
-| [Troubleshooting](docs/guide/troubleshooting.md) | Common issues and known pitfalls |
-| [SurrealDB](docs/guide/surrealdb.md) | Docker Compose / local startup, config fields, auth, troubleshooting |
+| [Architecture](https://eomecon.com/en/docs/xylem/design-architecture) | Data flow, layering, layout, generated files |
+| [Protocols](https://eomecon.com/en/docs/xylem/design-protocols) | Three entrypoints, request translation, SSE, auth status |
+| [Routing](https://eomecon.com/en/docs/xylem/design-routing) | Addressing modes, priority, fallback, disable switches |
+| [Configuration](https://eomecon.com/en/docs/xylem/guide-configuration) | `~/.xylem/config.json` fields, permissions, migration |
+| [CLI](https://eomecon.com/en/docs/xylem/guide-cli) | Subcommands, argument precedence, write locations |
+| [Development](https://eomecon.com/en/docs/xylem/dev-development) | Toolchain, build, adding routes, code conventions |
+| [Release](https://eomecon.com/en/docs/xylem/dev-release) | Versioning, tag flow, release notes |
+| [Troubleshooting](https://eomecon.com/en/docs/xylem/guide-troubleshooting) | Common issues and known pitfalls |
+| [SurrealDB](https://eomecon.com/en/docs/xylem/guide-surrealdb) | Docker Compose / local startup, config fields, auth, troubleshooting |
 
 ## Security boundary
 
@@ -113,7 +113,7 @@ toolchain (`app/routes_gen.go` is produced by `go run ./tools/genroutes` from `r
 ## Release
 
 Pushing a `v*` tag triggers Actions, cross-compiling darwin/linux/windows × amd64/arm64 into
-`xylem_<os>_<arch>.tar.gz` plus `checksums.txt`. Full flow: [docs/release.md](docs/dev/release.md);
+`xylem_<os>_<arch>.tar.gz` plus `checksums.txt`. Full flow: [docs/release.md](https://eomecon.com/en/docs/xylem/dev-release);
 changes: [CHANGELOG.en.md](CHANGELOG.md).
 
 ## License
