@@ -113,6 +113,8 @@ for section, name, slug, order in PLAN:
             continue
         text = rewrite_links(path.read_text(), src_rel, lang)
         title = first_heading(text) or name
+        # 标题由页面渲染（<h1>），正文里的一级标题要去掉，否则页面上会出现两行标题
+        body = re.sub(r"\A#[ \t]+[^\n]*\n+", "", text, count=1)
         front = "\n".join([
             "---",
             f"title: {json.dumps(title, ensure_ascii=False)}",
@@ -127,7 +129,7 @@ for section, name, slug, order in PLAN:
         # 简体是 <slug>.md，其他语言加 -<lang> 后缀：glob loader 会把 .en 当语言剥离，
         # 那样两种语言的 slug 会撞车，条目被丢掉
         filename = f"{slug}.md" if lang == "zh" else f"{slug}-{lang}.md"
-        (out / filename).write_text(front + text)
+        (out / filename).write_text(front + body)
         count[lang] += 1
 
 print(f"wrote {count['zh']} zh + {count['en']} en doc(s) to {out}")
