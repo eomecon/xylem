@@ -51,6 +51,10 @@ except Exception:
 PY
 )}"
 WEBSITE_PAT="${WEBSITE_PAT:-$(gh auth token 2>/dev/null || true)}"
+# The GitCode CLI reads GC_TOKEN from the environment and needs no login file with it, which is
+# how it runs in CI (a stored ~/.config/gc/auth.json only exists on the maintainer's machine).
+GITCODE_TOKEN="${GITCODE_TOKEN:-${GC_TOKEN:-}}"
+export GC_TOKEN="${GC_TOKEN:-$GITCODE_TOKEN}"
 
 # --- artifacts ---------------------------------------------------------------
 # dist/ may be left over from another version. Compare it with this tag's checksums.txt on
