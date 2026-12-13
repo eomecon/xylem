@@ -22,8 +22,8 @@ die() { echo "Error: $*" >&2; exit 1; }
 
 url_for() { # url_for <host>
     case "$1" in
-    gitee) printf '%s' "${MIRROR_GITEE_URL:-$(git remote get-url gitee)}" ;;
-    gitcode) printf '%s' "${MIRROR_GITCODE_URL:-$(git remote get-url gitcode)}" ;;
+    gitee) printf '%s' "${MIRROR_GITEE_URL:-}" ;;
+    gitcode) printf '%s' "${MIRROR_GITCODE_URL:-}" ;;
     *) die "unknown host $1" ;;
     esac
 }
@@ -37,6 +37,7 @@ target_for() { # target_for <host> → source file, destination path in the mirr
 
 publish() { # publish <host>
     local host="$1" url; url=$(url_for "$host")
+    [ -n "$url" ] || die "MIRROR_${host^^}_URL is not set (an authenticated https URL to the $host repo)"
     mapfile -t target < <(target_for "$host")
     local src="${target[0]}" dest="${target[1]}"
     [ -f "$src" ] || die "$src missing (run make readme)"

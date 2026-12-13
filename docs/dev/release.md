@@ -132,15 +132,21 @@ GitHub Actions 的托管 runner **装不了 `gitcode`**：`gitcode.com/gitcode-c
 
 ### 镜像仓的代码怎么同步
 
-`git push gitee main` / `git push gitcode main` 会把 GitHub 的英文 `README.md` 一起推过去，
-把该平台自己的 README 盖掉；而镜像仓头上又多了一条 README 提交，直接 push 会 non-fast-forward。
-所以顺序固定，用一条命令：
+本地仓**只有一个 remote**：`origin`（GitHub）。Gitee 与 GitCode 的代码、制品、README
+全部由 `mirror.yml` 推送，本地不需要（也不再有）`gitee` / `gitcode` 两个 remote，避免
+"两处都得记得推"。
 
-```bash
-make mirror-push      # = git push --force gitee main && git push --force gitcode main && ./scripts/publish-readme.sh
-```
+流程在 CI 里按顺序走三步，顺序不能反：
 
-结果：三个仓的**代码**同一个 commit，镜像仓的 head 比 GitHub 多一条「适配本站的 README」提交。
+1. `scripts/upload-release.sh` —— 制品（Gitee REST / GitCode CLI）
+2. `scripts/sync-code.sh` —— `git push --force` 本次提交到两个镜像（`--force` 是因为镜像
+   头上带着自己的 README 提交），顺带推 tag
+3. `scripts/publish-readme.sh` —— 把该平台自己的 README 提交回去；直接推代码会把英文
+   `README.md` 盖上去
+
+触发方式：release 完成自动触发；手动补跑 `make mirror-trigger`（= `gh workflow run mirror.yml`）。
+
+结果：三个仓的**代码**同一 commit，镜像仓 head 比 GitHub 多一条「适配本站的 README」提交。
 
 ### 凭据怎么给多个仓库用
 

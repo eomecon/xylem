@@ -16,7 +16,7 @@ LDFLAGS := -X $(LDVERSION)=$(VERSION)
 .DEFAULT_GOAL := build
 .PHONY: help build dev stable tui status gen fmt vet test vuln e2e check readme \
         snapshot clean install-deps \
-        stable-docker stable-docker-down stable-logs stable-shell stable-restart mirror-push \
+        stable-docker stable-docker-down stable-logs stable-shell stable-restart mirror-trigger \
         dev-docker dev-docker-down dev-logs dev-shell
 
 ## help: list targets
@@ -124,11 +124,9 @@ check:
 readme:
 	python3 scripts/readme.py
 
-## mirror-push: push main to gitee/gitcode, then put each host's own README back on top
-mirror-push:
-	git push --force gitee main
-	git push --force gitcode main
-	./scripts/publish-readme.sh
+## mirror-trigger: let GitHub CI sync code, artifacts and READMEs to gitee and gitcode
+mirror-trigger:
+	gh workflow run mirror.yml
 
 ## snapshot: cross-compile release tarballs + checksums into dist/ (no publish)
 snapshot:
