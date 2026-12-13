@@ -78,6 +78,8 @@ Gateway listens on `:10178`, SurrealDB on `:20202`. For local coding without tou
 
 Docs are currently written in Chinese.
 
+The documents below are written in Chinese for now — English translations are in progress.
+
 | Document | Contents |
 |---|---|
 | [Architecture](docs/design/architecture.md) | Data flow, layering, layout, generated files |

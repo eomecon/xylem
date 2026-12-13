@@ -55,6 +55,18 @@ def render(platform: dict, output: dict) -> str:
     return text if text.endswith("\n") else text + "\n"
 
 
+def docs_gap(text: str) -> list[str]:
+    """Docs linked from an English page that have no docs/en/ counterpart."""
+    missing = []
+    for match in re.finditer(r"\]\((docs/[^)#]+)", text):
+        path = ROOT / match.group(1)
+        if not path.exists():
+            continue
+        if not (ROOT / "docs" / "en" / match.group(1)[len("docs/"):]).exists():
+            missing.append(match.group(1))
+    return sorted(set(missing))
+
+
 def lint(platform: dict, text: str, file: str) -> list[str]:
     problems = []
     for pattern in FORBIDDEN.get(platform["label"], []):
@@ -73,6 +85,11 @@ def main() -> int:
         for output in platform["outputs"]:
             text = render(platform, output)
             problems += lint(platform, text, output["file"])
+            if output["src"] == "en":
+                gap = docs_gap(text)
+                if gap:
+                    print(f"{output['file']}: {len(gap)} linked doc(s) have no English version yet: "
+                          + ", ".join(gap))
             target = ROOT / output["file"]
             if check:
                 current = target.read_text() if target.exists() else ""

@@ -10,6 +10,8 @@ name: mirror
 # GitHub artifacts are never written here: they come from the release workflow on the tag.
 
 on:
+  push:
+    branches: ["main"]
   workflow_run:
     workflows: ["release"]
     types: [completed]
@@ -74,6 +76,8 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       - name: Mirror
+        # A plain push only needs the code and README mirrored; artifacts are a release concern.
+        if: github.event_name != 'push'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
