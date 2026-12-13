@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-License-Identifier: MIT
+# AI-Generated: true
 # Fill the website's docs collection from the docs in this repo.
 #
 # Simplified Chinese is the source; docs/en/<section>/<name>.md holds the English translation of
@@ -36,8 +38,18 @@ PLAN = [
     ("design", "architecture", "design-architecture", 5),
     ("design", "protocols", "design-protocols", 6),
     ("design", "routing", "design-routing", 7),
-    ("dev", "development", "dev-development", 8),
-    ("dev", "release", "dev-release", 9),
+    ("design", "surrealdb-integration", "design-surrealdb-integration", 8),
+    ("design", "surrealdb-integration-design", "design-surrealdb-integration-design", 9),
+    ("design", "unavailable-cooldown", "design-unavailable-cooldown", 10),
+    ("design", "superagent-kb", "design-superagent-kb", 11),
+    ("design", "superagent-p0", "design-superagent-p0", 12),
+    ("design", "toolkit-prd", "design-toolkit-prd", 13),
+    ("design", "toolkit-format", "design-toolkit-format", 14),
+    ("dev", "development", "dev-development", 15),
+    ("dev", "workflow", "dev-workflow", 16),
+    ("dev", "release", "dev-release", 17),
+    ("dev", "environments", "dev-environments", 18),
+    ("dev", "for-owner", "dev-for-owner", 19),
 ]
 
 # 源文件相对路径 → slug，用来把文档之间的相对链接改成站点地址
