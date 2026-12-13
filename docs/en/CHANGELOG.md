@@ -10,7 +10,7 @@ Versions are three-part `MAJOR.MINOR.PATCH` since 2.6.0, following
 [SemVer](https://semver.org/); a release is cut only for changes that deserve one (dependency
 bumps, CI, docs and refactors wait for the next version). See `docs/dev/release.md`.
 
-## [Unreleased]
+## [2.10.0] - 2026-12-13
 
 ### Added
 - **Upstream calls carry the project identity and enter provider attribution**: every provider request (OpenAI-compatible, Anthropic, both streaming paths) sends `HTTP-Referer: https://github.com/eomecon/xylem`, `X-OpenRouter-Title: xylem` (the current header name, with `X-Title` kept for compatibility) and `X-OpenRouter-Categories: cli-agent,programming-app`. No `X-OpenRouter-App-Visibility` is sent, so OpenRouter creates a **public** app page for xylem and counts its traffic in the rankings. The gateway **overwrites** client-supplied values: the gateway is the app making the call and a client must not be able to claim the traffic (non-attribution pass-through headers still reach the provider).
