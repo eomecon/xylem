@@ -14,7 +14,7 @@ LDFLAGS := -X $(LDVERSION)=$(VERSION)
 
 
 .DEFAULT_GOAL := build
-.PHONY: help build dev stable tui status gen fmt vet test vuln e2e check \
+.PHONY: help build dev stable tui status gen fmt vet test vuln e2e check readme \
         snapshot clean install-deps \
         stable-docker stable-docker-down stable-logs stable-shell stable-restart \
         dev-docker dev-docker-down dev-logs dev-shell
@@ -115,9 +115,14 @@ e2e:
 ## check: pre-commit gate, same failures as CI
 check:
 	go run ./tools/genroutes --check
+	python3 scripts/readme.py --check
 	go build ./...
 	go vet ./...
 	go test ./...
+
+## readme: regenerate the per-host READMEs (docs/readme/src + platforms → README.md, README.zh-CN.md, docs/readme/out/*)
+readme:
+	python3 scripts/readme.py
 
 ## snapshot: cross-compile release tarballs + checksums into dist/ (no publish)
 snapshot:

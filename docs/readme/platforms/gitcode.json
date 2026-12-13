@@ -1,0 +1,17 @@
+{
+  "label": "gitcode",
+  "forbid_cross": true,
+  "outputs": [
+    {
+      "src": "zh",
+      "file": "docs/readme/out/gitcode/README.md",
+      "lang_switch": "",
+      "source_note": "> `XYLEM_VERSION=vX.Y.Z` 可固定版本；安装脚本默认按地区选源。"
+    }
+  ],
+  "vars": {
+    "repo_url": "https://gitcode.com/eomecon/xylem",
+    "clone_url": "https://gitcode.com/eomecon/xylem.git",
+    "badges": "[![go](https://img.shields.io/badge/go-1.27%2B-blue)](go.mod)\n[![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)"
+  }
+}

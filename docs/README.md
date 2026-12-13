@@ -1,6 +1,6 @@
 # 文档
 
-项目文档按用途分三类，语言入口见 [English](en/README.md)。
+项目文档按用途分三类，语言入口见 [English](../README.md)（中文版为 [README.zh-CN.md](../README.zh-CN.md)）。
 
 ## 使用
 
@@ -30,5 +30,5 @@
 
 ## English
 
-- [README](en/README.md)
+- [README](../README.md)
 - [Changelog](en/CHANGELOG.md)

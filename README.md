@@ -1,171 +1,119 @@
-<p align="right">
-   <strong>简体中文</strong> | <a href="docs/en/README.md">English</a>
-</p>
-
 # Xylem
 
-单二进制 AI 网关。把多家厂商收进一个本地端点，协议自动互转，厂商 key 不出本机。
-
-![控制台](docs/assets/console.png)
+<p align="right">
+  <a href="README.zh-CN.md">简体中文</a> | <strong>English</strong>
+</p>
 
 [![ci](https://github.com/eomecon/xylem/actions/workflows/ci.yml/badge.svg)](https://github.com/eomecon/xylem/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/eomecon/xylem)](https://github.com/eomecon/xylem/releases/latest)
 [![go](https://img.shields.io/badge/go-1.27%2B-blue)](go.mod)
 [![license](https://img.shields.io/github/license/eomecon/xylem)](LICENSE)
 
-`安装` · `5 分钟接入` · `支持矩阵` · `和同类比` · `文档` · `排错`
+One local endpoint for every model vendor. Claude Code, Codex CLI, OpenCode, omp, Hermes Agent and other agents connect directly (press Enter in the TUI to install or update);
+the gateway handles protocol translation, model selection and upstream credentials, so clients only
+know one address and vendor keys never leave your machine.
 
-## 它解决什么
+## Features
 
-Claude Code 只认 Anthropic、Codex 只认 Responses、别的工具只认 OpenAI Chat……
-每接一家厂商就要改一次客户端配置，key 散落在各个工具里。
+- **Three protocol entrypoints**: OpenAI Chat Completions, Anthropic Messages, OpenAI Responses (used by Codex CLI)
+- **Agent status and one-key install**: `xylem agents` compares local versions with upstream (npm registry / GitHub Releases) and flags missing or outdated installs; press Enter in the TUI to run the official installer, then continue setup
+- **Three ways to address a model**: `auto` selection, a concrete model name, or `provider:model` to pin a vendor
+- **Observable**: records whether each request arrived, which model it hit, which client sent it, and how long it took
+- **Operable**: a web console for vendors, models and routing; both vendors and models can be disabled individually
+- **Single binary**: `xylem` is both gateway and CLI; static assets are embedded, no runtime dependencies
+- **Bilingual**: CLI, console and logs support Chinese / English, following the system locale by default
 
-Xylem 让客户端只认 `http://127.0.0.1:10178`，剩下的它来转。
+Listens on `:10178` by default, console at `http://127.0.0.1:10178/ui/`. Adding a model asks for the
+model name only — window, output, image support and the display name are filled in from the model table
+(quality/cost/latency routing weights sit under “Advanced”, and can be left alone).
 
-## 能做什么
+## Quick start
 
-- [x] **3 套协议互转** —— OpenAI Chat / Anthropic Messages / OpenAI Responses，请求与流式响应都转
-- [x] **5 个 Agent 一键接入** —— `xylem tui` 选完按 Enter，配置写进各自文件并自动备份
-- [x] **失败自动降级** —— 厂商冷却后改走备用模型，响应带 `x_fallback` 标记
-- [x] **Prompt 缓存（默认开启）** —— Anthropic 的 `cache_control` 原样透传，网关也会按需打断点；统计里分得清缓存写入与命中，长会话省钱
-- [x] **死循环熔断（默认开启）** —— 同一会话连续重复同一个工具调用时直接拦下并提示换思路，不再把上游和账单刷满
-- [x] **执行轨迹沉淀（默认开启）** —— 每次成功或失败的修复记成轨迹（`trajectory.jsonl` + SurrealDB 投影），可按命令反查「哪次改动解决了它」
-- [x] **知识库主动注入（默认开启）** —— 再遇到同类报错时自动把沉淀的解法注入上下文，Agent 不用从零试错
-- [x] **模型表自动同步** —— 从 models.dev 拉取，新增模型不用改代码、不用重打包
-- [x] **零依赖单文件** —— `xylem` 一个二进制，网关 + CLI + 控制台静态资源都在里面
-
-## 快速开始（5 分钟）
-
-### 1. 安装
+**1. Install**
 
 ```bash
-# macOS / Linux（默认装到 /usr/local/bin，不可写时退回 ~/.local/bin）
+# macOS / Linux (script from the official site)
 curl -fsSL https://eomecon.com/xylem/install.sh | sh
+
+# Pick a download source: github (default), gitee, gitcode; auto-selected by region
+curl -fsSL https://eomecon.com/xylem/install.sh | sh -s -- --repo gitee
 ```
 
 ```powershell
-# Windows（PowerShell，10 1803+ 自带的 tar.exe 解包）
+# Windows (PowerShell; unpacks with the tar.exe shipped since Windows 10 1803)
 irm https://eomecon.com/xylem/install.ps1 | iex
 ```
 
-> 支持 `--repo gitee` / `--repo gitcode` 选源（不指定按地区自动选），`XYLEM_VERSION=v2.8.0` 固定版本。
+Installs to `/usr/local/bin` (or `~/.local/bin` when not writable). Use `XYLEM_VERSION=vX.Y.Z` to pin a version and `XYLEM_INSTALL_DIR` to change the target.
 
-### 2. 准备配置并启动
-
-创建最小配置（只填一个厂商即可）：
+**2. Prepare config and start**
 
 ```bash
-mkdir -p ~/.xylem
-cat > ~/.xylem/config.json << 'EOF'
-{
-  "providers": {
-    "openai": {
-      "base_url": "https://api.openai.com/v1",
-      "api_key": "sk-..."
-    }
-  }
-}
-EOF
-chmod 600 ~/.xylem/config.json
+mkdir -p ~/.xylem && cp config/example.json ~/.xylem/config.json
+chmod 600 ~/.xylem/config.json        # fill in vendor base_url and key
+xylem serve                           # or xylem serve --addr :8080
 ```
 
-启动网关：
+**3. Connect an agent**
 
 ```bash
-xylem serve
+xylem tui                              # interactive: pick agent → pick model → write config
+xylem setup --agent codex --model auto # non-interactive (--dry-run to preview)
+xylem status                           # gateway status / models / current agent config
 ```
 
-> 网关运行在 `http://127.0.0.1:10178`，控制台 `http://127.0.0.1:10178/ui/`。
+Write targets: Claude Code → `~/.claude/settings.json`; Codex CLI → `~/.codex/config.toml`.
+Both are backed up to `*.bak-<timestamp>` first. Building from source: [docs/dev/development.md](docs/dev/development.md) (Chinese).
 
-### 3. 接入 Agent
+**(Optional) Docker one-command startup**
 
-```bash
-xylem tui                              # 交互式：选 Agent → 选模型 → 写入配置
-xylem setup --agent codex --model auto # 非交互（--dry-run 只预览）
-xylem status                           # 网关状态 / 可用模型 / 各 Agent 当前配置
-```
-
-写入目标：Claude Code → `~/.claude/settings.json`；Codex CLI → `~/.codex/config.toml`；
-写入前自动备份为 `*.bak-<时间戳>`。从源码构建见 [开发文档](docs/dev/development.md)。
-
-**（可选）Docker 一键启动**
-
-克隆仓库后 `make stable-docker` 自动构建并启动正式栈（gateway + SurrealDB）：
+Clone the repo and run `make stable-docker` to build and start the production stack (gateway + SurrealDB):
 
 ```bash
-git clone https://github.com/eomecon/xylem.git   # 或 gitcode.com / gitee.com 上的同名路径
+git clone https://github.com/eomecon/xylem.git
 cd xylem
 make stable-docker
 ```
 
-`make stable-docker` 会自动创建 `.env`、构建 `xylem-gateway:stable` 镜像并启动容器。
-网关监听 `:10178`，SurrealDB 监听 `:20202`。详见 [SurrealDB 启动指南](docs/guide/surrealdb.md)。
-只想写代码调试、不想动正式数据时，用 `make dev`（本地二进制，`:10179`，数据在 `~/.xylem-verify`）。
+`make stable-docker` auto-creates `.env`, builds the `xylem-gateway:stable` image and starts containers.
+Gateway listens on `:10178`, SurrealDB on `:20202`. For local coding without touching production data, use
+`make dev` (local binary, `:10179`, data in `~/.xylem-verify`). See [SurrealDB startup guide](docs/guide/surrealdb.md) (Chinese).
 
-**SurrealDB 集成（默认开启）**
+## Documentation
 
-请求日志的结构化查询、实时订阅、14 天历史保留、执行轨迹与知识库都走 SurrealDB，默认开启；
-连不上数据库时自动降级回文件账本（`stats.jsonl` / `trajectory.jsonl`），网关照常服务，
-显式写 `storage.surrealdb.enable: false` 才关闭。部署有 docker-compose 全栈与本地两种方式，
-步骤、配置字段、认证与排错见 [SurrealDB 集成：启动指南](docs/guide/surrealdb.md)。
+Docs are currently written in Chinese.
 
-## 支持矩阵
+| Document | Contents |
+|---|---|
+| [Architecture](docs/design/architecture.md) | Data flow, layering, layout, generated files |
+| [Protocols](docs/design/protocols.md) | Three entrypoints, request translation, SSE, auth status |
+| [Routing](docs/design/routing.md) | Addressing modes, priority, fallback, disable switches |
+| [Configuration](docs/guide/configuration.md) | `~/.xylem/config.json` fields, permissions, migration |
+| [CLI](docs/guide/cli.md) | Subcommands, argument precedence, write locations |
+| [Development](docs/dev/development.md) | Toolchain, build, adding routes, code conventions |
+| [Release](docs/dev/release.md) | Versioning, tag flow, release notes |
+| [Troubleshooting](docs/guide/troubleshooting.md) | Common issues and known pitfalls |
+| [SurrealDB](docs/guide/surrealdb.md) | Docker Compose / local startup, config fields, auth, troubleshooting |
 
-| Agent | 入口协议 | 写入文件 |
-|---|---|---|
-| Claude Code | Anthropic Messages | `~/.claude/settings.json` |
-| Codex CLI | OpenAI Responses | `~/.codex/config.toml` |
-| OpenCode | OpenAI Chat | `~/.config/opencode/config.json` |
-| omp | OpenAI Chat | `~/.omp/config.json` |
-| Hermes Agent | OpenAI Chat | `~/.hermes/config.json` |
+## Security boundary
 
-## 和同类比
+- Only the three inference entrypoints verify a key (`Authorization: Bearer` or `X-Api-Key`)
+- `/api/*`, `/ui/`, `/v1/models`, `/install`, `/download/xylem` are currently unauthenticated — **do not expose the gateway to the public internet**
+- Stats live in memory (last 200 entries) and reset on restart
 
-| 特性 | Xylem | LiteLLM | one-api |
-|---|---|---|---|
-| 单二进制 | ✓ | ✗（Python） | ✗（Go 但需编译） |
-| 本地部署 | ✓ | ✓ | ✓ |
-| key 不出本机 | ✓ | ✗ | ✗ |
-| Agent 配置写入 | ✓ | ✗ | ✗ |
-| 失败自动降级 | ✓ | ✓ | ✗ |
-| 模型表自动同步 | ✓ | ✗ | ✗ |
+## Contributing
 
-## 文档
+The repo ships agent conventions in [`AGENTS.md`](docs/../AGENTS.md) (imported by Claude Code via `CLAUDE.md`):
+build commands, layering rules, verification checklist and known pitfalls. Implementation code is
+standard Go; routes use the standard library `net/http` `ServeMux` and there is no code-generation
+toolchain (`app/routes_gen.go` is produced by `go run ./tools/genroutes` from `routes/routes.json`).
 
-按用途分三类，全部索引见 [docs/](docs/README.md)。
+## Release
 
-| 分类 | 文档 | 内容 |
-|---|---|---|
-| 使用 | [配置](docs/guide/configuration.md) | `~/.xylem/config.json` 字段、权限、迁移 |
-| 使用 | [CLI](docs/guide/cli.md) | 子命令、参数优先级、写入位置 |
-| 使用 | [排错](docs/guide/troubleshooting.md) | 常见问题与已知坑 |
-| 使用 | [SurrealDB](docs/guide/surrealdb.md) | Docker Compose / 本地两种启动、配置字段、认证与排错 |
-| 设计 | [架构](docs/design/architecture.md) | 数据流、分层职责、目录约定、生成物 |
-| 设计 | [协议入口](docs/design/protocols.md) | 三套入口、请求转换、SSE、鉴权现状 |
-| 设计 | [路由](docs/design/routing.md) | 寻址方式、优先级、兜底、停用开关 |
-| 开发 | [开发](docs/dev/development.md) | 工具链、构建、加路由、代码规范 |
-| 开发 | [发布](docs/dev/release.md) | 版本号、tag 流程、发布正文 |
-
-## 安全边界
-
-- 只有三个推理入口校验 key（`Authorization: Bearer` 或 `X-Api-Key`）
-- `/api/*`、`/ui/`、`/v1/models`、`/install`、`/download/xylem` 目前不校验——**不要直接暴露公网**
-- 统计追加到 `~/.xylem/stats.jsonl`（重启保留，超过 5000 行自动截断到最近 2000 行）
-
-## 参与开发
-
-仓库内置代理约定 [`AGENTS.md`](AGENTS.md)（Claude Code 经 `CLAUDE.md` 导入）：构建命令、分层规则、
-验证清单与已知坑都在里面。实现语言是标准 Go，路由用 `net/http` 的 `ServeMux`，没有代码生成
-工具链（`app/routes_gen.go` 由 `go run ./tools/genroutes` 从 `routes/routes.json` 生成）。
-
-常用命令已收进根目录 `Makefile`：`make help` 看全部，`make build` 编译，`make check` 跑与 CI
-同等的门禁，`make dev` 改动即重编，`make snapshot` 本地产出六平台发版包。
-
-## 发布
-
-打 `v*` tag 触发 Actions，交叉编译 darwin/linux/windows × amd64/arm64，产出 `xylem_<os>_<arch>.tar.gz`
-与 `checksums.txt`。完整流程见 [docs/dev/release.md](docs/dev/release.md)，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+Pushing a `v*` tag triggers Actions, cross-compiling darwin/linux/windows × amd64/arm64 into
+`xylem_<os>_<arch>.tar.gz` plus `checksums.txt`. Full flow: [docs/release.md](docs/dev/release.md);
+changes: [CHANGELOG.en.md](CHANGELOG.md).
 
 ## License
 
-MIT License - see [LICENSE](LICENSE) for details.
+[MIT](docs/../LICENSE)
