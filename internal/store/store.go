@@ -37,8 +37,17 @@ type Querier interface {
 
 // Config configures the SurrealDB projection. It mirrors the storage.surrealdb
 // section of the gateway's config file; credentials never live here.
+//
+// Enable/EnableExplicit are the resolved pair, not the raw file: IsEnabled on
+// the config section folds "not written" into on, and EnableExplicit records
+// whether the operator actually wrote enable. That distinction decides what an
+// authentication failure means at startup (see Open).
 type Config struct {
-	Enable          bool   `json:"enable"`
+	Enable bool `json:"enable"`
+	// EnableExplicit is true only when the config file carried an explicit
+	// storage.surrealdb.enable. Default-on (false here) degrades instead of
+	// failing on a bad credential; explicit-on stays fatal.
+	EnableExplicit  bool   `json:"-"`
 	Endpoint        string `json:"endpoint"`
 	Namespace       string `json:"namespace"`
 	Database        string `json:"database"`
@@ -49,12 +58,13 @@ type Config struct {
 	SweepIntervalMs int    `json:"sweep_interval_ms"`
 }
 
-// DefaultConfig is the documented default. Enable is false on purpose: a
-// gateway upgraded to this version behaves exactly as before until the
-// operator opts in.
+// DefaultConfig is the documented default. Enable is true since 2.9.0: the
+// projection is a selling point of the gateway, and a machine without a database
+// degrades to the file ledger with one warning. EnableExplicit stays false —
+// "on by default" is not the same claim as "the operator asked for it".
 func DefaultConfig() Config {
 	return Config{
-		Enable:          false,
+		Enable:          true,
 		Endpoint:        "ws://127.0.0.1:20202",
 		Namespace:       "xylem",
 		Database:        "gateway",
@@ -98,7 +108,8 @@ func (c Config) Normalize() Config {
 // (no SDK dependency), store owns runtime semantics (defaults, env overrides).
 func ConfigFromCore(c core.SurrealDBConfig) Config {
 	return Config{
-		Enable:          c.Enable,
+		Enable:          c.IsEnabled(),
+		EnableExplicit:  c.Enable != nil,
 		Endpoint:        c.Endpoint,
 		Namespace:       c.Namespace,
 		Database:        c.Database,
@@ -138,15 +149,19 @@ func resolveCredentials() credentials {
 
 // Open connects to SurrealDB according to cfg and returns the Sink.
 //
-// It returns (nil, nil) in two cases, both of which mean "no sink, keep going":
-//   - cfg.Enable is false (default): the feature is off.
+// It returns (nil, nil) in three cases, all of which mean "no sink, keep going":
+//   - cfg.Enable is false (storage.surrealdb.enable written as false): off.
 //   - The database is unreachable: degraded mode. The caller logs warnf once
 //     and runs the file ledger alone until a later Open succeeds.
+//   - Authentication failed while the database was only on by DEFAULT (the
+//     operator never wrote enable). The feature is on out of the box, so a mere
+//     credential mismatch must not keep a gateway down on a machine that never
+//     asked for SurrealDB.
 //
 // It returns a non-nil error only for configuration mistakes that will never
-// fix themselves: an authentication failure when credentials were supplied, or
-// a server that demands authentication while none were provided. Those are
-// fatal at startup — silently degrading would hide the typo in the credential.
+// fix themselves: an authentication failure when the operator explicitly wrote
+// storage.surrealdb.enable: true. There the typo is theirs and silently
+// degrading would hide it.
 func Open(ctx context.Context, cfg Config, warnf func(format string, args ...any)) (Sink, error) {
 	cfg = cfg.Normalize().ApplyEnv()
 	if !cfg.Enable {
@@ -163,11 +178,27 @@ func Open(ctx context.Context, cfg Config, warnf func(format string, args ...any
 
 	db, err := connect(ctx, cfg, creds, warnf)
 	if err != nil {
-		if isAuthError(err) {
-			return nil, fmt.Errorf("surrealdb auth failed: set XYLEM_SURREAL_USER / XYLEM_SURREAL_PASS for %s (anonymous is only valid for unauthenticated servers): %w", cfg.Endpoint, err)
-		}
-		warnf("surrealdb store unavailable (%v), falling back to file ledger", err)
-		return nil, nil
+		return nil, openFailure(cfg, err, warnf)
 	}
 	return db, nil
+}
+
+// openFailure turns a failed connect into Open's answer: a fatal error, or a
+// warning plus degrade to the file ledger.
+//
+// The authentication case is the one that depends on WHO asked for the database.
+// With an explicit storage.surrealdb.enable: true the operator wants it, so a
+// wrong credential is a configuration error and stays fatal. With the default-on
+// case they never wrote anything, so a credential mismatch on a machine that was
+// not trying to use SurrealDB must not keep the gateway down.
+func openFailure(cfg Config, err error, warnf func(format string, args ...any)) error {
+	if isAuthError(err) {
+		if cfg.EnableExplicit {
+			return fmt.Errorf("surrealdb auth failed: set XYLEM_SURREAL_USER / XYLEM_SURREAL_PASS for %s (anonymous is only valid for unauthenticated servers): %w", cfg.Endpoint, err)
+		}
+		warnf("surrealdb auth failed (%v), falling back to the file ledger; set XYLEM_SURREAL_USER / XYLEM_SURREAL_PASS, or \"storage.surrealdb.enable\": false to stop trying", err)
+		return nil
+	}
+	warnf("surrealdb store unavailable (%v), falling back to file ledger", err)
+	return nil
 }

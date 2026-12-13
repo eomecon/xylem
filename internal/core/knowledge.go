@@ -258,27 +258,14 @@ func knowledgeStepKey(turn, index int) string {
 	return fmt.Sprintf("%d|%d", turn, index)
 }
 
-// legacyKnowledgeTimeLayout is the zone-less local wall-clock shape rows written
-// before the trajectory timestamp fix carry. Read-side compatibility only; new
-// rows carry trajTimeLayout (RFC3339).
-const legacyKnowledgeTimeLayout = "2006-01-02 15:04:05"
-
 // parseKnowledgeTime reads a WAL timestamp. New rows are RFC3339 and carry their
 // zone; rows written by older builds hold a zone-less local wall-clock, read
 // here as UTC — the same rule internal/store.parseTrajTime applies, so the file
 // path and the database path date a fix identically. An unparsable value stays
 // zero, which sorts as "oldest" instead of failing the query.
 func parseKnowledgeTime(s string) time.Time {
-	if s == "" {
-		return time.Time{}
-	}
-	if t, err := time.Parse(trajTimeLayout, s); err == nil {
-		return t
-	}
-	if t, err := time.ParseInLocation(legacyKnowledgeTimeLayout, s, time.UTC); err == nil {
-		return t
-	}
-	return time.Time{}
+	t, _ := parseWALTime(s)
+	return t
 }
 
 type failHit struct {

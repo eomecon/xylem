@@ -12,6 +12,11 @@ bumps, CI, docs and refactors wait for the next version). See `docs/dev/release.
 
 ## [Unreleased]
 
+### Changed
+- **The v2.9.0 features ship on by default**: prompt caching, the runaway-loop breaker, trajectory capture, knowledge-base injection and the SurrealDB projection no longer need opting in — write an explicit `false` (`trajectory.enable`, `storage.surrealdb.enable`, `cache.mode: "off"`, …) to turn one off. An omitted `enable` means on; an explicit `false` is preserved through `GET`/`PUT /api/config` and the config file instead of being flattened back by the default.
+- **A missing or unreachable SurrealDB degrades instead of failing**: the gateway logs one warning and keeps serving on the file ledger. An authentication failure is fatal *only* when `storage.surrealdb.enable: true` was written explicitly — there the typo is the operator's and is reported — while a default-on gateway (no `enable` in the file) warns and falls back, so a machine that never asked for the database still starts.
+- **`trajectory.retention_days` now actually applies**: `~/.xylem/trajectory.jsonl` is trimmed at startup — rows older than the window (default 14 days) and unparsable rows are dropped, and past 64 MiB the oldest records go first. The rewrite is atomic (temp file + rename) and a repeated startup rewrites nothing.
+
 ### Fixed
 - **Streamed answers rendered twice**: closing a stream (`ChatStream` / `AnthropicStream` / `ResponsesStream`) is now idempotent — the closing frames (`[DONE]` / `message_stop` / `response.completed`) are written once; and the `ErrNotStreamable` fallback only closes the stream when a chunk already reached the client instead of replaying the whole answer.
 

@@ -30,6 +30,11 @@ func serveApp(addr string) error {
 	if err != nil {
 		return err
 	}
+	// Retention runs after the config is settled (it may have been adopted from
+	// the database) and before the pump starts reading the WAL: the file is the
+	// source of truth for the projection and nothing else trims it, so a gateway
+	// that never restarts would otherwise grow it forever (trajectory.retention_days).
+	pruneTrajectory()
 	// The trajectory pump is a background goroutine tied to this server, not to
 	// the process: starting it with context.Background() would keep it running
 	// after ListenAndServe returns (a leaked goroutine holding a DB connection).
@@ -48,6 +53,26 @@ type authTokenStore interface {
 	LoadAuthTokens(ctx context.Context) ([]core.AuthToken, error)
 	SaveAuthToken(ctx context.Context, tok core.AuthToken) error
 	DeleteAuthToken(ctx context.Context, id string) error
+}
+
+// pruneTrajectory applies trajectory.retention_days to the WAL once at startup.
+// Nothing else trims that file, so retention_days used to be a declared-but-dead
+// field. A failed prune is a warning: retention is housekeeping and must never
+// keep the gateway from starting. When capture is off the file is left alone —
+// it belongs to the operator then.
+func pruneTrajectory() {
+	cfg := core.CurrentTrajectoryConfig()
+	if !cfg.IsEnabled() {
+		return
+	}
+	res, err := core.PruneTrajectoryFile(core.TrajectoryPath(), cfg.RetentionDaysOrDefault(), time.Now())
+	if err != nil {
+		warnf("trajectory retention skipped: %v", err)
+		return
+	}
+	if res.Dropped > 0 {
+		warnf("trajectory retention dropped %d expired or unreadable records, kept %d", res.Dropped, res.Kept)
+	}
 }
 
 // trajectoryPump starts the WAL -> SurrealDB projection when trajectory capture
@@ -92,9 +117,14 @@ func startTrajectoryPump(ts store.TrajectorySink, path string, interval time.Dur
 // can the database answer "do you have a newer config than this file?".
 //
 // Failure modes:
-//   - not enabled: nothing happens, file-only as before
+//   - storage.surrealdb.enable is false: nothing happens, file-only as before
 //   - database unreachable: a warning, then file-only (the gateway starts)
-//   - authentication failure: fatal — a wrong credential never fixes itself,
+//   - authentication failure while the database is on by DEFAULT (no explicit
+//     enable in the file): a warning, then file-only — the feature ships on, so
+//     a credential mismatch must not keep a machine that never asked for
+//     SurrealDB from starting
+//   - authentication failure with an explicit "enable": true: fatal — the
+//     operator asked for the database, so a wrong credential never fixes itself
 //     and silently running file-only would hide the mistake
 func attachRemoteConfig() (store.Sink, error) {
 	reg := core.CurrentRegistry()

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/eomecon/xylem/internal/fsx"
 )
 
 // Trajectory capture: the "process" ledger that sits next to the request
@@ -32,22 +34,41 @@ import (
 //     and solved_by could never be derived.
 //
 // Everything here is strictly side-path: it is gated behind
-// trajectory.enable (default false) and a disk failure only logs a warning —
-// the forwarded request is never blocked or failed.
+// trajectory.enable (default on since 2.9.0) and a disk failure only logs a
+// warning — the forwarded request is never blocked or failed.
 
-// TrajectoryConfig is the config.json "trajectory" section. Zero value keeps
-// the feature off, so an upgraded gateway behaves exactly as before until an
-// operator opts in (same contract as storage.surrealdb.enable).
+// TrajectoryConfig is the config.json "trajectory" section. Enable is a pointer
+// so "not written" (nil) means the documented default — on since 2.9.0 — while
+// an explicit false still turns capture off. A plain bool cannot tell the two
+// apart, and defaulting on would then rewrite the operator's false on the next
+// save (the same contract as storage.surrealdb.enable).
 type TrajectoryConfig struct {
-	Enable        bool     `json:"enable"`
+	Enable        *bool    `json:"enable,omitempty"`
 	EnableRepos   []string `json:"enable_repos,omitempty"`
 	ExcludeRepos  []string `json:"exclude_repos,omitempty"`
 	RetentionDays int      `json:"retention_days,omitempty"`
 }
 
-// DefaultTrajectoryConfig is the documented default: off.
+// defaultTrajectoryRetentionDays is how long a turn stays readable in the WAL.
+const defaultTrajectoryRetentionDays = 14
+
+// DefaultTrajectoryConfig is the documented default: on, two weeks of history.
 func DefaultTrajectoryConfig() TrajectoryConfig {
-	return TrajectoryConfig{Enable: false}
+	on := true
+	return TrajectoryConfig{Enable: &on, RetentionDays: defaultTrajectoryRetentionDays}
+}
+
+// IsEnabled resolves the master switch (nil = the documented default, on).
+func (c TrajectoryConfig) IsEnabled() bool { return c.Enable == nil || *c.Enable }
+
+// RetentionDaysOrDefault resolves retention_days: <=0 means "not set", which is
+// the documented 14 days. A stall value is a typo, not a request to keep
+// forever, so it does not turn retention off.
+func (c TrajectoryConfig) RetentionDaysOrDefault() int {
+	if c.RetentionDays <= 0 {
+		return defaultTrajectoryRetentionDays
+	}
+	return c.RetentionDays
 }
 
 // TurnSummary is one compressed turn of the message chain: role, the first
@@ -156,12 +177,13 @@ func TrajectoryPath() string {
 }
 
 // TrajectoryEnabled reports whether trajectory capture is on for this gateway.
+// An omitted trajectory.enable means on (the documented default).
 func TrajectoryEnabled() bool {
 	reg := CurrentRegistry()
 	if reg == nil {
-		return false
+		return DefaultTrajectoryConfig().IsEnabled()
 	}
-	return reg.TrajectoryConfig().Enable
+	return reg.TrajectoryConfig().IsEnabled()
 }
 
 // TrajectoryConfig returns the trajectory section snapshot (lock-free copy).
@@ -169,6 +191,16 @@ func (r *ModelRegistry) TrajectoryConfig() TrajectoryConfig {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.Trajectory
+}
+
+// CurrentTrajectoryConfig returns the installed registry's trajectory section,
+// or the documented default when no registry is configured (tests, first boot).
+func CurrentTrajectoryConfig() TrajectoryConfig {
+	reg := CurrentRegistry()
+	if reg == nil {
+		return DefaultTrajectoryConfig()
+	}
+	return reg.TrajectoryConfig()
 }
 
 // trajTxn is one request's pending trajectory write. beginTrajectory returns
@@ -481,6 +513,143 @@ func ReadTrajectoryFile(path string) ([]TrajectoryRecord, error) {
 		out = append(out, rec)
 	}
 	return out, nil
+}
+
+// legacyTrajTimeLayout is the zone-less local wall-clock shape rows written
+// before the trajectory timestamp fix carry. Read-side compatibility only; new
+// rows carry trajTimeLayout (RFC3339).
+const legacyTrajTimeLayout = "2006-01-02 15:04:05"
+
+// parseWALTime reads a WAL timestamp. New rows are RFC3339 and carry their zone;
+// rows written by older builds hold a zone-less wall-clock, read here as UTC —
+// the only guess that does not move when the file crosses a container boundary.
+// ok=false means the value cannot be dated at all.
+func parseWALTime(s string) (time.Time, bool) {
+	if s == "" {
+		return time.Time{}, false
+	}
+	if t, err := time.Parse(trajTimeLayout, s); err == nil {
+		return t, true
+	}
+	if t, err := time.ParseInLocation(legacyTrajTimeLayout, s, time.UTC); err == nil {
+		return t, true
+	}
+	return time.Time{}, false
+}
+
+// trajectoryMaxBytes caps the WAL independently of retention_days: a gateway
+// that never restarts (or a machine whose clock went backwards) must not grow
+// the file without bound. Beyond this the oldest turns are dropped first.
+const trajectoryMaxBytes = 64 << 20 // 64 MiB
+
+// TrajectoryPruneResult reports what one retention pass did to the WAL.
+type TrajectoryPruneResult struct {
+	Kept    int // lines left in the file
+	Dropped int // expired + corrupt + dropped by the size cap
+}
+
+// PruneTrajectoryFile applies retention to the WAL and reports what it removed:
+//
+//   - rows whose timestamp is older than retentionDays are dropped
+//     (retentionDays <= 0 means the documented default, 14);
+//   - rows that do not parse are dropped — a half line from a crashed append or
+//     hand-edited garbage must not survive forever, and must not fail startup;
+//   - when the survivors still exceed trajectoryMaxBytes, the oldest go first,
+//     so the file keeps the most recent complete records.
+//
+// The rewrite goes through a temp file plus rename (the WAL is never truncated
+// in place, so a crash mid-prune leaves the old file intact) and is skipped
+// entirely when there is nothing to drop, which makes repeated startups
+// idempotent: a second pass rewrites nothing and does not touch the inode.
+func PruneTrajectoryFile(path string, retentionDays int, now time.Time) (TrajectoryPruneResult, error) {
+	var res TrajectoryPruneResult
+	if retentionDays <= 0 {
+		retentionDays = defaultTrajectoryRetentionDays
+	}
+	cutoff := now.Add(-time.Duration(retentionDays) * 24 * time.Hour)
+
+	// Same lock as appendTrajectory: a prune must not interleave with a write,
+	// or it could rename a file an appender still holds a descriptor for.
+	trajFileMu.Lock()
+	defer trajFileMu.Unlock()
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return res, nil
+		}
+		return res, err
+	}
+
+	kept := make([]string, 0, 64)
+	for _, raw := range strings.Split(string(data), "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		var rec TrajectoryRecord
+		if json.Unmarshal([]byte(line), &rec) != nil || rec.TrajectoryID == "" {
+			res.Dropped++
+			continue
+		}
+		// started_at is the dating field; a row that somehow lacks it can still
+		// be placed by its end time before it is declared undatable.
+		t, ok := parseWALTime(rec.StartedAt)
+		if !ok {
+			t, ok = parseWALTime(rec.EndedAt)
+		}
+		if !ok || t.Before(cutoff) {
+			res.Dropped++
+			continue
+		}
+		kept = append(kept, line)
+	}
+
+	// Size backstop: drop from the front until the newest lines fit the cap.
+	if capped, capDropped := capTrajectoryLines(kept, trajectoryMaxBytes); capDropped > 0 {
+		kept = capped
+		res.Dropped += capDropped
+	}
+
+	res.Kept = len(kept)
+	if res.Dropped == 0 {
+		return res, nil
+	}
+
+	var b strings.Builder
+	for _, l := range kept {
+		b.WriteString(l)
+		b.WriteByte('\n')
+	}
+	if err := fsx.WriteFileAtomic(path, []byte(b.String()), 0o600); err != nil {
+		return res, err
+	}
+	return res, nil
+}
+
+// capTrajectoryLines keeps the NEWEST complete lines that fit maxBytes and
+// reports how many were dropped from the front. Whole lines only: a byte-count
+// truncation would cut a JSON record in half and hand the next read a corrupt
+// line.
+func capTrajectoryLines(lines []string, maxBytes int) ([]string, int) {
+	total := 0
+	for _, l := range lines {
+		total += len(l) + 1
+	}
+	if total <= maxBytes {
+		return lines, 0
+	}
+	start := len(lines)
+	acc := 0
+	for start > 0 {
+		n := len(lines[start-1]) + 1
+		if acc+n > maxBytes {
+			break
+		}
+		acc += n
+		start--
+	}
+	return lines[start:], start
 }
 
 // argsHash is the shared signature: normalized JSON arguments hashed to 16 hex

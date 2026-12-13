@@ -40,10 +40,14 @@ type StorageConfig struct {
 	SurrealDB SurrealDBConfig `json:"surrealdb,omitempty"`
 }
 
-// SurrealDBConfig 是 SurrealDB 投影的连接与行为参数。Enable 默认 false：
-// 升级到这个版本的机器行为完全不变，要开的人自己开。
+// SurrealDBConfig 是 SurrealDB 投影的连接与行为参数。Enable 默认开（缺省 = 开，
+// 见 IsEnabled）：SurrealDB 是网关的卖点特性，要关的人显式写 false。
+//
+// Enable 用 *bool 而不是 bool：普通 bool 分不清「配置里没写」和「写了 false」，
+// 默认开就会在下次保存时把用户显式关掉的配置悄悄抹平。显式 false 必须能往返
+// GET/POST /api/config 与配置文件。
 type SurrealDBConfig struct {
-	Enable          bool   `json:"enable"`
+	Enable          *bool  `json:"enable,omitempty"`
 	Endpoint        string `json:"endpoint,omitempty"`
 	Namespace       string `json:"namespace,omitempty"`
 	Database        string `json:"database,omitempty"`
@@ -53,6 +57,10 @@ type SurrealDBConfig struct {
 	RetentionDays   int    `json:"retention_days,omitempty"`
 	SweepIntervalMs int    `json:"sweep_interval_ms,omitempty"`
 }
+
+// IsEnabled resolves the master switch: an omitted enable (nil) means on, which
+// is the documented default since 2.9.0.
+func (c SurrealDBConfig) IsEnabled() bool { return c.Enable == nil || *c.Enable }
 
 type ProviderView struct {
 	Name      string      `json:"name"`

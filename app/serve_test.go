@@ -84,10 +84,19 @@ func TestTrajectoryPumpNoSinkIsNoop(t *testing.T) {
 	} else {
 		stop()
 	}
-	// trajectory.enable is off in a default test registry, so even a real sink
-	// yields a no-op.
+	// Capture is ON by default since 2.9.0, so "off" has to be asked for
+	// explicitly — and that explicit off is what this test pins.
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"providers":[],"trajectory":{"enable":false}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := core.LoadRegistry(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	core.InitRegistry(reg)
 	if core.TrajectoryEnabled() {
-		t.Skip("trajectory capture is enabled in this environment")
+		t.Fatal("explicit trajectory.enable=false must switch capture off")
 	}
 	sink := &countingTrajectorySink{}
 	stop := trajectoryPump(sink)
@@ -95,5 +104,84 @@ func TestTrajectoryPumpNoSinkIsNoop(t *testing.T) {
 	stop()
 	if sink.n.Load() != 0 {
 		t.Fatalf("disabled trajectory must not project, got %d calls", sink.n.Load())
+	}
+}
+
+// TestPruneTrajectoryAppliesRetention proves serveApp's startup hook really
+// reaches the WAL: retention_days used to be declared but never read, so
+// ~/.xylem/trajectory.jsonl was never trimmed.
+func TestPruneTrajectoryAppliesRetention(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"providers":[],"trajectory":{"retention_days":14}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := core.LoadRegistry(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	core.InitRegistry(reg)
+
+	old := time.Now().Add(-40 * 24 * time.Hour).UTC().Format(time.RFC3339)
+	fresh := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
+	wal := filepath.Join(t.TempDir(), "trajectory.jsonl")
+	body := `{"trajectory_id":"old","started_at":"` + old + `"}` + "\n" +
+		`{"trajectory_id":"fresh","started_at":"` + fresh + `"}` + "\n"
+	if err := os.WriteFile(wal, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XYLEM_TRAJECTORY", wal)
+
+	pruneTrajectory()
+	recs, err := core.ReadTrajectoryFile(wal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recs) != 1 || recs[0].TrajectoryID != "fresh" {
+		t.Fatalf("retention kept %d records (%v), want only the fresh one", len(recs), recs)
+	}
+
+	// A second startup pass must not touch the file any further.
+	pruneTrajectory()
+	recs, err = core.ReadTrajectoryFile(wal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recs) != 1 || recs[0].TrajectoryID != "fresh" {
+		t.Fatalf("retention is not idempotent: %v", recs)
+	}
+}
+
+// TestTrajectoryPumpRunsByDefault is the other half of the flip: with no
+// trajectory section at all the pump must start and project the WAL.
+func TestTrajectoryPumpRunsByDefault(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"providers":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := core.LoadRegistry(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	core.InitRegistry(reg)
+	if !core.TrajectoryEnabled() {
+		t.Fatal("trajectory must be on when the section is absent")
+	}
+
+	wal := filepath.Join(t.TempDir(), "trajectory.jsonl")
+	line := `{"trajectory_id":"t-default","session_id":"s","status":"success","started_at":"2026-12-13T10:00:00Z"}` + "\n"
+	if err := os.WriteFile(wal, []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XYLEM_TRAJECTORY", wal)
+
+	sink := &countingTrajectorySink{}
+	stop := startTrajectoryPump(sink, wal, time.Second)
+	defer stop()
+	deadline := time.Now().Add(3 * time.Second)
+	for sink.n.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if sink.n.Load() == 0 {
+		t.Fatal("default-on trajectory never projected the WAL")
 	}
 }

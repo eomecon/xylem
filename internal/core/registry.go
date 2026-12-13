@@ -169,7 +169,7 @@ type ModelRegistry struct {
 	Routing     RoutingConfig
 	Storage     StorageConfig    // storage.surrealdb 段；凭据不在其中，只从环境变量读
 	Cache       CacheConfig      // cache 段：上游前缀缓存的处理方式（见 docs/design/prompt-caching.md）
-	Trajectory  TrajectoryConfig // trajectory 段：执行轨迹沉淀，默认关闭
+	Trajectory  TrajectoryConfig // trajectory 段：执行轨迹沉淀，默认开启（显式 false 关闭）
 	Knowledge   KnowledgeConfig  // knowledge 段：历史修复查询与主动注入
 	remote      ConfigStore      // nil = file-only；DB 可用时 config 以它为准
 	configPath  string
