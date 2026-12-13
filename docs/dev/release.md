@@ -98,6 +98,24 @@ GitHub 的 release workflow 只产出 GitHub Release。Gitee / GitCode 镜像与
 3. 官网：把 `scripts/install.sh`、`scripts/install.ps1` 同步进 `eomecon/website` 仓的
    `public/xylem/` 并 push，EdgeOne Pages 自动部署。
 
+**上传前会先校验 `dist/`**：脚本拿 GitHub 上这一版的 `checksums.txt` 跟本地比对，
+不一致就整目录重下，再用 `sha256sum -c` 逐个核对，对不上就拒绝上传。这条是因为
+v2.10.0 发版时本地留着一份 v0.5.0 时代的 `dist/`，脚本照旧直接上传，把正确制品在
+GitHub / Gitee / GitCode 上全盖成了旧二进制。**镜像不会自动纠正**：Gitee 与 GitCode
+对同名附件是"存在即跳过"，制品被传错后必须手动删旧的再传：
+
+```bash
+# Gitee：列出附件 id 后逐个删
+curl -s "https://gitee.com/api/v5/repos/eomecon/xylem/releases/<release-id>/attach_files?access_token=<token>"
+curl -s -X DELETE "https://gitee.com/api/v5/repos/eomecon/xylem/releases/<release-id>/attach_files/<file-id>?access_token=<token>"
+# GitCode：按 asset-id 删（--yes 跳过确认）
+gitcode release view v2.10.0 -R eomecon/xylem --json
+gitcode release delete-asset v2.10.0 <asset-id> -R eomecon/xylem --yes
+```
+
+GitHub 上的制品由 tag 的 release workflow 生成：传错后 `gh run rerun <run-id>` 重跑
+那次 tag 的运行即可重新构建并覆盖（`workflow_dispatch` 不行，它的版本号会变成 `0.0.0-dev`）。
+
 官网地址是 **`https://eomecon.com/xylem/install.sh`**（脚本支持 `--repo github|gitee|gitcode`，
 不指定按地区自动选）。README、发布正文、`.github/RELEASE_NOTES_TEMPLATE.md` 的安装段都用这个地址，
 不要再写 `raw.githubusercontent.com`。

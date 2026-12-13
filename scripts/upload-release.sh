@@ -18,15 +18,25 @@ GITHUB_REPO="eomecon/xylem"
 GITEE_REPO="eomecon/xylem"
 GITCODE_REPO="eomecon/xylem"
 
-# 制品由 GitHub release workflow 在 tag 上构建；本地没有 dist/ 就从 GitHub 下载。
+# 制品由 GitHub release workflow 在 tag 上构建。本地 dist/ 可能是上一版留下的，
+# 直接用它上传会把旧二进制盖到新 tag 上（v2.10.0 就这么被 v0.5.0 的制品覆盖过），
+# 所以先跟 GitHub 上这一版的 checksums.txt 比对，不一致就整目录重下。
 mkdir -p "$DIST_DIR"
-if [ ! -f "$DIST_DIR/checksums.txt" ] || ! ls "$DIST_DIR"/*.tar.gz >/dev/null 2>&1; then
-    echo "dist/ 不全，从 GitHub Release $TAG 下载制品..."
+REMOTE_CK=$(gh release download "$TAG" --repo "$GITHUB_REPO" --pattern "checksums.txt" --output - 2>/dev/null || true)
+LOCAL_CK=$(cat "$DIST_DIR/checksums.txt" 2>/dev/null || true)
+if [ -z "$REMOTE_CK" ] || [ "$REMOTE_CK" != "$LOCAL_CK" ] || ! ls "$DIST_DIR"/*.tar.gz >/dev/null 2>&1; then
+    echo "dist/ 与本版 GitHub 制品不一致，重新下载 $TAG ..."
+    rm -f "$DIST_DIR"/*.tar.gz "$DIST_DIR/checksums.txt"
     gh release download "$TAG" --repo "$GITHUB_REPO" --dir "$DIST_DIR" \
         --pattern "*.tar.gz" --pattern "checksums.txt" --clobber
 fi
 if [ ! -f "$DIST_DIR/checksums.txt" ]; then
     echo "Error: checksums.txt not found in $DIST_DIR"
+    exit 1
+fi
+# 本地文件必须逐个对上 checksums.txt，否则传上去的仍是错的制品。
+if ! (cd "$DIST_DIR" && sha256sum -c checksums.txt >/dev/null 2>&1); then
+    echo "Error: $DIST_DIR 里的文件与 checksums.txt 不符，拒绝上传"
     exit 1
 fi
 
