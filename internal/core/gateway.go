@@ -202,8 +202,10 @@ func HandleChat(req *ChatRequest) (*ChatResponse, error) {
 		RecordRequest(req, synth, nil, time.Since(start))
 		return synth, nil
 	}
+	tr := beginTrajectory(req)
 	resp, err := HandleChatInner(req)
 	RecordRequest(req, resp, err, time.Since(start))
+	tr.record(req, resp, err)
 	return resp, err
 }
 

@@ -161,7 +161,7 @@ func Open(ctx context.Context, cfg Config, warnf func(format string, args ...any
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	db, err := connect(ctx, cfg, creds)
+	db, err := connect(ctx, cfg, creds, warnf)
 	if err != nil {
 		if isAuthError(err) {
 			return nil, fmt.Errorf("surrealdb auth failed: set XYLEM_SURREAL_USER / XYLEM_SURREAL_PASS for %s (anonymous is only valid for unauthenticated servers): %w", cfg.Endpoint, err)

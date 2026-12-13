@@ -167,9 +167,10 @@ type ModelRegistry struct {
 	Providers   map[string]*ProviderConfig
 	Clients     map[string]ProviderClient
 	Routing     RoutingConfig
-	Storage     StorageConfig // storage.surrealdb 段；凭据不在其中，只从环境变量读
-	Cache       CacheConfig   // cache 段：上游前缀缓存的处理方式（见 docs/design/prompt-caching.md）
-	remote      ConfigStore   // nil = file-only；DB 可用时 config 以它为准
+	Storage     StorageConfig    // storage.surrealdb 段；凭据不在其中，只从环境变量读
+	Cache       CacheConfig      // cache 段：上游前缀缓存的处理方式（见 docs/design/prompt-caching.md）
+	Trajectory  TrajectoryConfig // trajectory 段：执行轨迹沉淀，默认关闭
+	remote      ConfigStore      // nil = file-only；DB 可用时 config 以它为准
 	configPath  string
 
 	// providerOrder is the priority order (and failover order) of providers, mirrored from the
@@ -268,6 +269,7 @@ func LoadRegistry(path string) (*ModelRegistry, error) {
 		Routing:        cfg.Routing,
 		Storage:        cfg.Storage,
 		Cache:          cfg.Cache,
+		Trajectory:     cfg.Trajectory,
 		configPath:     path,
 		providerOrder:  mergeProviderOrder(cfg.Providers, legacy.Routing.PreferenceOrder),
 		rr:             map[string]*uint64{},

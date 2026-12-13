@@ -19,7 +19,7 @@ type surrealSink struct {
 
 // connect dials the endpoint, signs in (unless anonymous), selects the
 // namespace and database, and verifies the round trip with Health.
-func connect(ctx context.Context, cfg Config, creds credentials) (*surrealSink, error) {
+func connect(ctx context.Context, cfg Config, creds credentials, warnf func(string, ...any)) (*surrealSink, error) {
 	db, err := surrealdb.FromEndpointURLStringWithOptions(ctx, cfg.Endpoint,
 		surrealdb.WithReconnect(true),
 		surrealdb.WithReconnectAttempts(10),
@@ -38,7 +38,7 @@ func connect(ctx context.Context, cfg Config, creds credentials) (*surrealSink, 
 	// degrades to file-only mode. Create them up front (idempotent); a non-root
 	// user cannot DEFINE, so a failure here is not fatal — Use reports the real
 	// error right below.
-	ensureNamespace(ctx, db, cfg.Namespace, cfg.Database)
+	ensureNamespace(ctx, db, cfg.Namespace, cfg.Database, warnf)
 	if err := db.Use(ctx, cfg.Namespace, cfg.Database); err != nil {
 		return nil, err
 	}
@@ -46,7 +46,8 @@ func connect(ctx context.Context, cfg Config, creds credentials) (*surrealSink, 
 	// that was never defined fails with "The table 'x' does not exist", which
 	// would make the first boot look like a broken database. Define them
 	// schemaless — the gateway owns the record shape, not the server.
-	ensureTables(ctx, db)
+	ensureTables(ctx, db, warnf)
+	ensureTrajectorySchema(ctx, db, warnf)
 	if err := db.Health(ctx); err != nil {
 		return nil, err
 	}
@@ -61,20 +62,68 @@ func (s *surrealSink) Ping(ctx context.Context) error {
 // SurrealDB has no "create on use": switching into an undefined namespace fails
 // with "The namespace 'x' does not exist", which on a first boot looks exactly
 // like an unreachable endpoint. Idempotent, best effort.
-func ensureNamespace(ctx context.Context, db *surrealdb.DB, ns, database string) {
+//
+// The `USE NS` inside the same statement batch is load-bearing, not decoration.
+// DEFINE DATABASE defines the database inside the *currently selected*
+// namespace, and a fresh connection has none selected: the statement then either
+// fails with "Specify a namespace to use" or — on servers that fall back to
+// `main` — creates the database under `main`. Either way the following
+// Use(ns, db) points at a namespace without that database, so the table and
+// schema setup degrades and the projection silently never writes anything. That
+// was invisible because the query error was discarded.
+//
+// USE is request/session scoped here: it does not carry over to the next Query
+// call, so it has to travel with the DEFINE DATABASE it applies to. The caller
+// still runs db.Use(ns, database) afterwards to set the connection state.
+func ensureNamespace(ctx context.Context, db *surrealdb.DB, ns, database string, warnf func(string, ...any)) {
 	if !validIdent(ns) || !validIdent(database) {
 		return
 	}
-	stmt := fmt.Sprintf("DEFINE NAMESPACE IF NOT EXISTS `%s`; DEFINE DATABASE IF NOT EXISTS `%s`;", ns, database)
-	_, _ = surrealdb.Query[any](ctx, db, stmt, nil)
+	stmt := fmt.Sprintf("DEFINE NAMESPACE IF NOT EXISTS `%s`; USE NS `%s`; DEFINE DATABASE IF NOT EXISTS `%s`;", ns, ns, database)
+	res, err := surrealdb.Query[any](ctx, db, stmt, nil)
+	if err != nil {
+		if warnf != nil {
+			warnf("surrealdb namespace/database setup failed for %s/%s (%v); assuming they already exist", ns, database, err)
+		}
+		return
+	}
+	if res == nil {
+		return
+	}
+	for _, r := range *res {
+		if r.Error != nil {
+			if warnf != nil {
+				warnf("surrealdb namespace/database setup failed for %s/%s (%v); assuming they already exist", ns, database, r.Error)
+			}
+			return
+		}
+	}
 }
 
 // ensureTables defines the gateway's few tables as schemaless. Best effort: a
 // non-root user cannot DEFINE, and the queries below still work if the tables
-// already exist.
-func ensureTables(ctx context.Context, db *surrealdb.DB) {
+// already exist — so a failure warns instead of aborting (a silent failure here
+// is what makes the first real query look like a broken database).
+func ensureTables(ctx context.Context, db *surrealdb.DB, warnf func(string, ...any)) {
 	stmt := "DEFINE TABLE IF NOT EXISTS config SCHEMALESS; DEFINE TABLE IF NOT EXISTS auth_token SCHEMALESS; DEFINE TABLE IF NOT EXISTS toolkit_skill SCHEMALESS;"
-	_, _ = surrealdb.Query[any](ctx, db, stmt, nil)
+	res, err := surrealdb.Query[any](ctx, db, stmt, nil)
+	if err != nil {
+		if warnf != nil {
+			warnf("surrealdb table definitions not applied (%v); assuming they already exist", err)
+		}
+		return
+	}
+	if res == nil {
+		return
+	}
+	for _, r := range *res {
+		if r.Error != nil {
+			if warnf != nil {
+				warnf("surrealdb table definition failed: %v", r.Error)
+			}
+			return
+		}
+	}
 }
 
 // validIdent keeps the DEFINE statement's identifiers away from quoting tricks.
