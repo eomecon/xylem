@@ -35,12 +35,14 @@ This message was produced by the gateway, not by the model.`
 
 // sessionState tracks one session's loop-breaker state.
 type sessionState struct {
-	mu        sync.Mutex
-	lastHash  string    // previous round's tool-call signature
-	sameCount int       // consecutive rounds with the same signature
-	tripped   bool      // currently in breaker state
-	trippedAt time.Time // when the breaker tripped
-	lastSeen  time.Time // for idle cleanup
+	mu               sync.Mutex
+	lastHash         string    // previous round's tool-call signature
+	sameCount        int       // consecutive rounds with the same signature
+	tripped          bool      // currently in breaker state
+	trippedAt        time.Time // when the breaker tripped
+	trippedHash      string    // the round hash that caused the trip
+	lastSeen         time.Time // for idle cleanup
+	lastMessagesHash string    // hash of the entire messages array (retry detection)
 }
 
 // breakerConfig holds the loop breaker configuration.
@@ -209,6 +211,8 @@ func (lb *loopBreaker) Judge(req *ChatRequest) (JudgeResult, *ChatResponse) {
 	}
 
 	hash := roundHash(calls)
+	msgsHash := messagesHash(req.Messages)
+
 	// lockCurrent rather than getOrCreate: cleanup may drop the entry between
 	// the lookup and the lock, and counting into a state that is no longer in
 	// the map would lose the round (the next Judge would start a new entry).
@@ -225,11 +229,34 @@ func (lb *loopBreaker) Judge(req *ChatRequest) (JudgeResult, *ChatResponse) {
 		cooldown = 90 * time.Second
 	}
 
+	// Retry detection: if the entire messages array is byte-for-byte identical
+	// to the previous request AND the round hash matches, this is a duplicate
+	// submission (client retry), not a real loop. Don't advance the counter.
+	if msgsHash == state.lastMessagesHash && hash == state.lastHash && state.lastMessagesHash != "" {
+		// Same request resent. If already tripped and in cooldown with the same
+		// hash, still intercept (the client is retrying a looped request).
+		// Otherwise, pass through without advancing the counter.
+		if state.tripped && time.Since(state.trippedAt) < cooldown && hash == state.trippedHash {
+			return JudgeResult{Tripped: true, Reason: "loop"}, syntheticResponse()
+		}
+		return JudgeResult{}, nil
+	}
+	state.lastMessagesHash = msgsHash
+
 	// Check if we are in cooldown (already tripped).
 	if state.tripped {
 		if time.Since(state.trippedAt) < cooldown {
-			// Still in cooldown: intercept again.
-			return JudgeResult{Tripped: true, Reason: "loop"}, syntheticResponse()
+			// Still in cooldown: only intercept if the round hash matches the
+			// one that tripped the breaker. Different content should pass through
+			// — one false positive must not block the entire conversation.
+			if hash == state.trippedHash {
+				return JudgeResult{Tripped: true, Reason: "loop"}, syntheticResponse()
+			}
+			// Different tool calls during cooldown: let through and reset.
+			state.tripped = false
+			state.lastHash = hash
+			state.sameCount = 1
+			return JudgeResult{}, nil
 		}
 		// Cooldown expired: allow one request through (reset tripped).
 		state.tripped = false
@@ -245,6 +272,7 @@ func (lb *loopBreaker) Judge(req *ChatRequest) (JudgeResult, *ChatResponse) {
 	if state.sameCount >= threshold {
 		state.tripped = true
 		state.trippedAt = time.Now()
+		state.trippedHash = hash
 		state.sameCount = 0 // reset so next round after cooldown starts fresh
 		return JudgeResult{Tripped: true, Reason: "loop"}, syntheticResponse()
 	}
@@ -259,6 +287,8 @@ func (lb *loopBreaker) resetSession(key string) {
 	state.lastHash = ""
 	state.sameCount = 0
 	state.tripped = false
+	state.trippedHash = ""
+	state.lastMessagesHash = ""
 	state.lastSeen = time.Now()
 }
 
@@ -297,8 +327,8 @@ func (lb *loopBreaker) lockCurrent(key string) *sessionState {
 
 // sessionKey derives a session identity from the request using the three-level
 // fallback described in the design doc:
-// 1. Explicit session header (X-Session-ID / x-opencode-session / X-Conversation-ID)
-// 2. Feature hash: client + tools hash + first user message prefix hash
+// 1. Explicit session header (X-Session-ID / x-opencode-session / X-Conversation-Id)
+// 2. Feature hash: client + tools hash + full first user message hash
 // 3. Empty (cannot identify → do not judge)
 func sessionKey(req *ChatRequest) string {
 	// Level 1: explicit session headers.
@@ -320,6 +350,10 @@ func sessionKey(req *ChatRequest) string {
 	}
 
 	// Level 2: feature hash.
+	// Use the FULL first user message (not just a prefix) to distinguish
+	// different conversations that happen to start with the same greeting.
+	// Two sessions starting with "hi" but with different full first messages
+	// will have different hashes.
 	client := req.Client
 	if client == "" {
 		return "" // no client info → cannot build feature hash
@@ -329,7 +363,7 @@ func sessionKey(req *ChatRequest) string {
 		sum := sha256.Sum256(req.Tools)
 		toolsHash = fmt.Sprintf("%x", sum[:8])
 	}
-	firstUser := firstUserPrefix(req.Messages, 200)
+	firstUser := firstUserContent(req.Messages)
 	if firstUser == "" {
 		return "" // no user message → cannot build feature hash
 	}
@@ -338,23 +372,25 @@ func sessionKey(req *ChatRequest) string {
 	return fmt.Sprintf("f:%s:%s:%s", client, toolsHash, userHash)
 }
 
-// firstUserPrefix returns the first N characters of the first user message.
-func firstUserPrefix(msgs []Message, n int) string {
+// firstUserContent returns the full content of the first user message.
+func firstUserContent(msgs []Message) string {
 	for _, m := range msgs {
 		if m.Role == "user" && m.Content != "" {
-			if len(m.Content) > n {
-				return m.Content[:n]
-			}
 			return m.Content
 		}
 	}
 	return ""
 }
 
-// extractToolCalls returns the tool calls from the last assistant message.
+// extractToolCalls returns the tool calls from the LAST assistant message only.
+// If the last assistant message has no tool calls (a normal text response),
+// it returns nil — it does NOT scan backwards for older tool calls.
+// This prevents a normal conversation turn from being treated as a continuation
+// of an earlier tool-calling loop.
 func extractToolCalls(msgs []Message) []ToolCall {
 	for i := len(msgs) - 1; i >= 0; i-- {
-		if msgs[i].Role == "assistant" && len(msgs[i].ToolCalls) > 0 {
+		if msgs[i].Role == "assistant" {
+			// Found the last assistant message. Return its tool calls (may be nil/empty).
 			return msgs[i].ToolCalls
 		}
 	}
@@ -374,6 +410,29 @@ func roundHash(calls []ToolCall) string {
 	for _, p := range parts {
 		h.Write([]byte(p))
 		h.Write([]byte{0})
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))[:16]
+}
+
+// messagesHash computes a signature for the entire messages array.
+// Used to detect retry/duplicate submissions: if the messages array is
+// byte-for-byte identical to the previous request, it is a retry, not a loop.
+func messagesHash(msgs []Message) string {
+	h := sha256.New()
+	for _, m := range msgs {
+		h.Write([]byte(m.Role))
+		h.Write([]byte{0})
+		h.Write([]byte(m.Content))
+		h.Write([]byte{0})
+		if len(m.ToolCalls) > 0 {
+			b, _ := json.Marshal(m.ToolCalls)
+			h.Write(b)
+		}
+		h.Write([]byte{0})
+		if m.ToolCallID != "" {
+			h.Write([]byte(m.ToolCallID))
+		}
+		h.Write([]byte{1})
 	}
 	return fmt.Sprintf("%x", h.Sum(nil))[:16]
 }

@@ -30,6 +30,7 @@ bumps, CI, docs and refactors wait for the next version). See `docs/dev/release.
 - **Reloading jumped to the first menu and back**: the first-frame inline script now lights both the content view and the sidebar highlight, removing the `setTimeout` initialisation and the hard-coded `active` in the markup.
 - **English labels reverted to Chinese after a poll**: card labels and subtitles go through `tr()`, and composed strings (last N requests, cached X / Y) are built in the current language.
 - **Streamed answers rendered twice**: closing a stream (`ChatStream` / `AnthropicStream` / `ResponsesStream`) is now idempotent — the closing frames (`[DONE]` / `message_stop` / `response.completed`) are written once; and the `ErrNotStreamable` fallback only closes the stream when a chunk already reached the client instead of replaying the whole answer.
+- **Loop breaker false positives killed normal turns**: four bugs that let the synthetic breaker response overwrite real conversation — ① `extractToolCalls` no longer scans backwards past assistant messages without tool calls, so a plain text turn correctly resets the counter; ② the cooldown only intercepts requests with the same signature, different content passes through; ③ the feature hash now uses the full first user message (no more 200-char truncation), reducing counter collisions between different sessions; ④ retry detection: byte-identical request resubmissions no longer advance the loop counter, so client retries are not mistaken for a loop.
 
 ## [2.8.0] - 2026-12-12
 

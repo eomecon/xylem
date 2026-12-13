@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -9,43 +10,65 @@ import (
 	"github.com/eomecon/xylem/internal/core"
 )
 
-// loopBody is the request shape every test here sends: a conversation whose
-// last assistant turn made one tool call. Repeating it is exactly the loop the
-// breaker exists for. It is a raw JSON string so the tests exercise the real
-// decode path rather than a hand-built ChatRequest.
+// loopBodyRound returns the JSON body for a loop test request at the given round.
+// Each round appends another tool-call/result pair, simulating a real loop where
+// the conversation grows.
+func loopBodyRound(round int) string {
+	msgs := `[{"role":"user","content":"fix the build"}`
+	for j := 0; j <= round; j++ {
+		msgs += `,{"role":"assistant","content":"","tool_calls":[{"id":"call_1","type":"function",` +
+			`"function":{"name":"bash","arguments":"{\"command\":\"go build ./...\"}"}}]}` +
+			fmt.Sprintf(`,{"role":"tool","content":"exit code 1 round %d","tool_call_id":"call_1"}`, j)
+	}
+	msgs += `]`
+	return `{"model":"auto","messages":` + msgs + `}`
+}
+
+// loopBody is the first round (round 0) for backward compatibility with tests
+// that send a fixed body.
 const loopBody = `{"model":"auto","messages":[` +
 	`{"role":"user","content":"fix the build"},` +
 	`{"role":"assistant","content":"","tool_calls":[{"id":"call_1","type":"function",` +
 	`"function":{"name":"bash","arguments":"{\"command\":\"go build ./...\"}"}}]},` +
 	`{"role":"tool","content":"exit code 1","tool_call_id":"call_1"}]}`
 
-// loopMessages is the same conversation as a decoded request, for the streaming
-// entries that take a *core.ChatRequest.
-func loopMessages() []core.Message {
-	return []core.Message{
+// loopMessagesRound returns messages for a loop test at the given round.
+func loopMessagesRound(round int) []core.Message {
+	msgs := []core.Message{
 		{Role: "user", Content: "fix the build"},
-		{Role: "assistant", Content: "", ToolCalls: []core.ToolCall{{
-			ID:   "call_1",
-			Type: "function",
-			Function: core.ToolCallFunction{
-				Name:      "bash",
-				Arguments: `{"command":"go build ./..."}`,
-			},
-		}}},
-		{Role: "tool", Content: "exit code 1", ToolCallID: "call_1"},
 	}
+	for j := 0; j <= round; j++ {
+		msgs = append(msgs,
+			core.Message{Role: "assistant", Content: "", ToolCalls: []core.ToolCall{{
+				ID:   "call_1",
+				Type: "function",
+				Function: core.ToolCallFunction{
+					Name:      "bash",
+					Arguments: `{"command":"go build ./..."}`,
+				},
+			}}},
+			core.Message{Role: "tool", Content: fmt.Sprintf("exit code 1 round %d", j), ToolCallID: "call_1"},
+		)
+	}
+	return msgs
+}
+
+// loopMessages is the first round (round 0) for backward compatibility.
+func loopMessages() []core.Message {
+	return loopMessagesRound(0)
 }
 
 // primeSession pushes a session to the edge of the breaker window with
 // non-streaming judgments, so the next request is the one that trips. The
 // streaming tests use it to keep their own assertions about the stream.
+// Each round uses a growing messages array to simulate a real loop.
 func primeSession(t *testing.T, session string, rounds int) {
 	t.Helper()
 	for i := 0; i < rounds; i++ {
 		if res, _ := core.JudgeBreaker(&core.ChatRequest{
 			Model:      "auto",
 			SessionKey: session,
-			Messages:   loopMessages(),
+			Messages:   loopMessagesRound(i),
 		}); res.Tripped {
 			t.Fatalf("round %d tripped early", i+1)
 		}
@@ -60,7 +83,8 @@ func TestLoopBreaker_HTTPIntegration(t *testing.T) {
 	defer core.ResetBreaker()
 
 	for i := 0; i < 4; i++ {
-		req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(loopBody))
+		body := loopBodyRound(i)
+		req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-Session-Id", "integration-test-session")
 		req.RemoteAddr = "127.0.0.1:12345"
@@ -160,7 +184,7 @@ func TestLoopBreaker_StreamIntercepted(t *testing.T) {
 		Model:      "auto",
 		Stream:     true,
 		SessionKey: "stream-session",
-		Messages:   loopMessages(),
+		Messages:   loopMessagesRound(3),
 	}
 	w := httptest.NewRecorder()
 	StreamChatCompletions(w, req)
@@ -192,7 +216,7 @@ func TestLoopBreaker_StreamMessagesIntercepted(t *testing.T) {
 		Model:      "auto",
 		Stream:     true,
 		SessionKey: "stream-messages-session",
-		Messages:   loopMessages(),
+		Messages:   loopMessagesRound(3),
 	}
 	w := httptest.NewRecorder()
 	StreamMessages(w, req, "auto")
@@ -217,7 +241,8 @@ func TestLoopBreaker_StatsField(t *testing.T) {
 	defer core.ResetBreaker()
 
 	for i := 0; i < 4; i++ {
-		req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(loopBody))
+		body := loopBodyRound(i)
+		req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-Session-Id", "stats-integration-session")
 		req.RemoteAddr = "127.0.0.1:12345"
