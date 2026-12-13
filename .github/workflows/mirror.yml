@@ -50,7 +50,8 @@ jobs:
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           set -euo pipefail
-          if [ "$EVENT" = "workflow_run" ] && [ -n "$HEAD_BRANCH" ]; then
+          looks_like_version() { printf '%s' "$1" | grep -qE '^[0-9]+\.[0-9]+'; }
+          if [ "$EVENT" = "workflow_run" ] && looks_like_version "${HEAD_BRANCH#v}"; then
             version="${HEAD_BRANCH#v}"
           elif [ -n "${INPUT_VERSION:-}" ]; then
             version="${INPUT_VERSION#v}"
