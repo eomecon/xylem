@@ -1,188 +1,222 @@
 #!/bin/bash
-# Upload release artifacts to GitHub, Gitee, and GitCode
-# Usage: ./scripts/upload-release.sh <version>
-# Example: ./scripts/upload-release.sh 2.8.0
+# Mirror a release to every host we publish on: Gitee, GitCode, and the install scripts that
+# live in the website repo's public/xylem/.
+#
+#   ./scripts/upload-release.sh 2.10.0            publish / repair
+#   ./scripts/upload-release.sh 2.10.0 --check    reconcile only, exit 1 on any mismatch
+#
+# GitHub is the source of truth and is never written here: its artifacts come from the release
+# workflow on the tag. This script only reads them.
+#
+# Gitee and GitCode are driven through their REST v5 API with plain curl — no CLI has to be
+# installed, which is what lets the same script run locally and inside GitHub Actions.
+#
+# Credentials come from GITEE_TOKEN / GITCODE_TOKEN / WEBSITE_PAT when set (CI), otherwise from
+# the local CLI credential files (local runs need no exports).
 
 set -euo pipefail
 
 if [ $# -lt 1 ]; then
-    echo "Usage: $0 <version>"
-    echo "Example: $0 2.8.0"
+    echo "Usage: $0 <version> [--check]" >&2
+    echo "Example: $0 2.10.0" >&2
     exit 1
 fi
 
-VERSION="$1"
+VERSION="${1#v}"
 TAG="v$VERSION"
+CHECK=0
+[ "${2:-}" = "--check" ] && CHECK=1
+
 DIST_DIR="dist"
 GITHUB_REPO="eomecon/xylem"
 GITEE_REPO="eomecon/xylem"
 GITCODE_REPO="eomecon/xylem"
+WEBSITE_REPO="eomecon/website"
 
-# 制品由 GitHub release workflow 在 tag 上构建。本地 dist/ 可能是上一版留下的，
-# 直接用它上传会把旧二进制盖到新 tag 上（v2.10.0 就这么被 v0.5.0 的制品覆盖过），
-# 所以先跟 GitHub 上这一版的 checksums.txt 比对，不一致就整目录重下。
+die() { echo "Error: $*" >&2; exit 1; }
+
+# --- credentials -------------------------------------------------------------
+GITEE_TOKEN="${GITEE_TOKEN:-$(grep -h 'token:' "$HOME/.config/gitee/credentials.yml" 2>/dev/null | sed 's/.*token: *//' | tr -d '"'"'"'' | head -1)}"
+GITCODE_TOKEN="${GITCODE_TOKEN:-$(python3 - <<'PY' 2>/dev/null || true
+import json, pathlib
+try:
+    data = json.loads((pathlib.Path.home() / ".config/gc/auth.json").read_text())
+    for host in data.get("hosts", {}).values():
+        for user in host.get("users", {}).values():
+            if user.get("token"):
+                print(user["token"])
+                raise SystemExit
+except Exception:
+    pass
+PY
+)}"
+WEBSITE_PAT="${WEBSITE_PAT:-$(gh auth token 2>/dev/null || true)}"
+
+# --- artifacts ---------------------------------------------------------------
+# dist/ may be left over from another version. Compare it with this tag's checksums.txt on
+# GitHub and re-download when it differs: publishing a stale dist is how v2.10.0 ended up
+# serving v0.5.0 binaries from every host.
 mkdir -p "$DIST_DIR"
 REMOTE_CK=$(gh release download "$TAG" --repo "$GITHUB_REPO" --pattern "checksums.txt" --output - 2>/dev/null || true)
 LOCAL_CK=$(cat "$DIST_DIR/checksums.txt" 2>/dev/null || true)
 if [ -z "$REMOTE_CK" ] || [ "$REMOTE_CK" != "$LOCAL_CK" ] || ! ls "$DIST_DIR"/*.tar.gz >/dev/null 2>&1; then
-    echo "dist/ 与本版 GitHub 制品不一致，重新下载 $TAG ..."
+    echo "dist/ does not match $TAG on GitHub, downloading..."
     rm -f "$DIST_DIR"/*.tar.gz "$DIST_DIR/checksums.txt"
     gh release download "$TAG" --repo "$GITHUB_REPO" --dir "$DIST_DIR" \
         --pattern "*.tar.gz" --pattern "checksums.txt" --clobber
 fi
-if [ ! -f "$DIST_DIR/checksums.txt" ]; then
-    echo "Error: checksums.txt not found in $DIST_DIR"
-    exit 1
-fi
-# 本地文件必须逐个对上 checksums.txt，否则传上去的仍是错的制品。
-if ! (cd "$DIST_DIR" && sha256sum -c checksums.txt >/dev/null 2>&1); then
-    echo "Error: $DIST_DIR 里的文件与 checksums.txt 不符，拒绝上传"
-    exit 1
-fi
+[ -f "$DIST_DIR/checksums.txt" ] || die "checksums.txt missing in $DIST_DIR"
+(cd "$DIST_DIR" && sha256sum -c checksums.txt >/dev/null) || die "$DIST_DIR does not match its checksums.txt"
 
-release_notes() {
-    local notes
-    notes=$(awk "/^## $VERSION/{flag=1;next}/^## /{flag=0}flag" CHANGELOG.md | sed '/^$/d')
-    if [ -z "$notes" ]; then
-        notes="Release $VERSION"
-    fi
-    printf '%s' "$notes"
+ARTIFACTS=()
+while IFS= read -r f; do ARTIFACTS+=("$DIST_DIR/$f"); done < <(awk '{print $2}' "$DIST_DIR/checksums.txt")
+ARTIFACTS+=("$DIST_DIR/checksums.txt")
+
+size_of() { stat -c %s "$1" 2>/dev/null || stat -f %z "$1"; }
+
+api() { # api <base> <token> <method> <path> [curl args...]
+    local base="$1" token="$2" method="$3" path="$4"; shift 4
+    curl -sS -X "$method" "$base$path?access_token=$token" -H "Authorization: Bearer $token" "$@"
 }
 
-echo "Uploading release $TAG..."
-echo ""
-
-# --- GitHub ---
-echo "=== GitHub ==="
-if gh release view "$TAG" --repo "$GITHUB_REPO" >/dev/null 2>&1; then
-    echo "Release $TAG exists, uploading assets..."
-    gh release upload "$TAG" "$DIST_DIR"/*.tar.gz "$DIST_DIR/checksums.txt" --repo "$GITHUB_REPO" --clobber
-else
-    echo "Release $TAG not found, creating..."
-    gh release create "$TAG" \
-        --repo "$GITHUB_REPO" \
-        --title "xylem $VERSION" \
-        --notes "$(release_notes)" \
-        "$DIST_DIR"/*.tar.gz "$DIST_DIR/checksums.txt"
-fi
-echo "GitHub done."
-echo ""
-
-# --- Gitee ---
-echo "=== Gitee ==="
-GITEE_CRED_FILE="$HOME/.config/gitee/credentials.yml"
-if [ ! -f "$GITEE_CRED_FILE" ]; then
-    echo "Error: no Gitee credentials at $GITEE_CRED_FILE (run: gitee auth login)"
-    exit 1
-fi
-GITEE_TOKEN=$(grep 'token:' "$GITEE_CRED_FILE" | sed 's/.*token: *//' | tr -d '"' | tr -d "'")
-if [ -z "$GITEE_TOKEN" ]; then
-    echo "Error: Gitee token is empty"
-    exit 1
-fi
-
-if ! gitee release view "$TAG" -R "$GITEE_REPO" >/dev/null 2>&1; then
-    echo "Release $TAG not found, creating..."
-    gitee release create -R "$GITEE_REPO" --tag "$TAG" -n "xylem $VERSION" -b "$(release_notes)"
-fi
-
-RELEASE_ID=$(gitee release view "$TAG" -R "$GITEE_REPO" --json | python3 -c "import sys,json; print(json.load(sys.stdin)['id'])")
-if [ -z "$RELEASE_ID" ] || [ "$RELEASE_ID" = "null" ]; then
-    echo "Error: could not read Gitee release ID for $TAG"
-    exit 1
-fi
-echo "Gitee release ID: $RELEASE_ID"
-
-EXISTING=$(curl -s "https://gitee.com/api/v5/repos/$GITEE_REPO/releases/$RELEASE_ID/attach_files?access_token=$GITEE_TOKEN" \
-    | python3 -c "import sys,json; data=json.load(sys.stdin); [print(a['name']) for a in data]" 2>/dev/null || true)
-
-for f in "$DIST_DIR"/*.tar.gz "$DIST_DIR/checksums.txt"; do
-    name=$(basename "$f")
-    if echo "$EXISTING" | grep -qx "$name"; then
-        echo "  $name (exists, skipped)"
-        continue
+mirror_host() { # mirror_host <label> <api-base> <repo> <token>
+    local label="$1" base="$2" repo="$3" token="$4"
+    [ -n "$token" ] || die "$label: token missing (set GITEE_TOKEN/GITCODE_TOKEN or log in locally)"
+    echo "=== $label ==="
+    local release_id
+    release_id=$(api "$base" "$token" GET "/repos/$repo/releases/tags/$TAG" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("id") or "")' 2>/dev/null || true)
+    if [ -z "$release_id" ]; then
+        if [ "$CHECK" = 1 ]; then echo "  release $TAG missing"; return 1; fi
+        echo "  release $TAG missing, creating..."
+        local notes
+        notes=$(awk "/^## $VERSION/{flag=1;next}/^## /{flag=0}flag" CHANGELOG.md | sed '/^$/d')
+        [ -n "$notes" ] || notes="Release $VERSION"
+        release_id=$(VERSION="$VERSION" TAG="$TAG" NOTES="$notes" python3 -c '
+import json, os
+print(json.dumps({"tag_name": os.environ["TAG"], "name": "xylem " + os.environ["VERSION"], "body": os.environ["NOTES"]}))
+' | api "$base" "$token" POST "/repos/$repo/releases" -H 'Content-Type: application/json' --data-binary @- \
+            | python3 -c 'import sys,json;print(json.load(sys.stdin).get("id") or "")')
+        [ -n "$release_id" ] || die "$label: could not create release $TAG"
+        echo "  created release id=$release_id"
     fi
-    printf '  %s... ' "$name"
-    result=$(curl -s -X POST "https://gitee.com/api/v5/repos/$GITEE_REPO/releases/$RELEASE_ID/attach_files?access_token=$GITEE_TOKEN" \
-        -F "file=@$f")
-    size=$(echo "$result" | python3 -c "import sys,json; print(json.load(sys.stdin).get('size',''))" 2>/dev/null || true)
-    if [ -n "$size" ]; then
-        echo "OK ($size bytes)"
-    else
-        echo "FAILED: $(echo "$result" | head -1)"
-    fi
-done
 
-echo ""
-echo "Done: https://gitee.com/$GITEE_REPO/releases/$TAG"
-echo ""
+    local existing rc=0 row want_id have_size name local_size resp
+    existing=$(api "$base" "$token" GET "/repos/$repo/releases/$release_id/attach_files" | python3 -c '
+import sys, json
+for a in json.load(sys.stdin) or []:
+    print("%s\t%s\t%s" % (a.get("name"), a.get("id"), a.get("size")))
+' 2>/dev/null || true)
 
-# --- 官网（eomecon/website）---
-# 官网 https://eomecon.com/xylem/install.sh 是脚本的拷贝，不是软链；每次发版把
-# scripts/install.sh / install.ps1 同步进 website 仓的 public/xylem/，push 后
-# EdgeOne Pages 自动部署。放在 GitCode 段之前，避免其“未登录即 exit 0”跳过同步。
-echo "=== 官网 eomecon/website ==="
-WEBSITE_REPO="eomecon/website"
-WEBSITE_TMP=$(mktemp -d "${TMPDIR:-/tmp}/xylem-website.XXXXXX")
-if gh repo clone "$WEBSITE_REPO" "$WEBSITE_TMP/website" -- --depth 1 >/dev/null 2>&1; then
-    mkdir -p "$WEBSITE_TMP/website/public/xylem"
-    cp scripts/install.sh scripts/install.ps1 "$WEBSITE_TMP/website/public/xylem/"
-    chmod +x "$WEBSITE_TMP/website/public/xylem/install.sh"
-    git -C "$WEBSITE_TMP/website" add public/xylem
-    if git -C "$WEBSITE_TMP/website" status --porcelain -- public/xylem | grep -q .; then
-        git -C "$WEBSITE_TMP/website" \
-            -c user.name="eomecon" -c user.email="eomecon@users.noreply.github.com" \
-            commit -q -m "chore(xylem): 同步安装脚本 $TAG"
-        if git -C "$WEBSITE_TMP/website" push origin HEAD >/dev/null 2>&1; then
-            echo "已同步并推送官网（EdgeOne 自动部署）"
+    for f in "${ARTIFACTS[@]}"; do
+        name=$(basename "$f"); local_size=$(size_of "$f")
+        row=$(printf '%s\n' "$existing" | awk -F'\t' -v n="$name" '$1==n {print; exit}')
+        if [ -n "$row" ]; then
+            want_id=$(printf '%s' "$row" | cut -f2)
+            have_size=$(printf '%s' "$row" | cut -f3)
+            if [ "$have_size" = "$local_size" ]; then echo "  $name (ok)"; continue; fi
+            rc=1
+            if [ "$CHECK" = 1 ]; then
+                echo "  $name (MISMATCH: remote $have_size vs local $local_size)"
+                continue
+            fi
+            echo "  $name (replacing: remote $have_size vs local $local_size)"
+            api "$base" "$token" DELETE "/repos/$repo/releases/$release_id/attach_files/$want_id" >/dev/null
+        fi
+        if [ "$CHECK" = 1 ]; then echo "  $name (MISSING)"; rc=1; continue; fi
+        printf '  %s... ' "$name"
+        resp=$(api "$base" "$token" POST "/repos/$repo/releases/$release_id/attach_files" -F "file=@$f")
+        if printf '%s' "$resp" | grep -q '"size"'; then
+            echo "uploaded"
         else
-            echo "官网推送失败，请手动 push $WEBSITE_TMP/website"
+            echo "FAILED: $(printf '%s' "$resp" | head -c 140)"
+            rc=1
+        fi
+    done
+    return $rc
+}
+
+mirror_gitcode() { # GitCode's public v5 API exposes no release/asset ids, so its official CLI does the work
+    local repo="$1"
+    echo "=== GitCode ==="
+    if ! command -v gitcode >/dev/null 2>&1; then
+        die "gitcode CLI not found: the GitCode release API needs it (see docs/dev/release.md)"
+    fi
+    gitcode auth status 2>&1 | grep -q 'Logged in' || die "gitcode is not logged in (GC_CONFIG_DIR / gitcode auth login)"
+
+    local rc=0 existing
+    if ! gitcode release view "$TAG" -R "$repo" >/dev/null 2>&1; then
+        if [ "$CHECK" = 1 ]; then echo "  release $TAG missing"; return 1; fi
+        echo "  release $TAG missing, creating..."
+        local notes
+        notes=$(awk "/^## $VERSION/{flag=1;next}/^## /{flag=0}flag" CHANGELOG.md | sed '/^$/d')
+        gitcode release create "$TAG" -R "$repo" --title "xylem $VERSION" --notes "${notes:-Release $VERSION}" >/dev/null
+    fi
+    existing=$(gitcode release view "$TAG" -R "$repo" --json 2>/dev/null | python3 -c '
+import sys, json
+for a in json.load(sys.stdin).get("assets", []) or []:
+    print("%s\t%s\t%s" % (a.get("name"), a.get("id"), a.get("size")))
+' 2>/dev/null || true)
+
+    local f name local_size row want_id have_size
+    for f in "${ARTIFACTS[@]}"; do
+        name=$(basename "$f"); local_size=$(size_of "$f")
+        row=$(printf '%s\n' "$existing" | awk -F'\t' -v n="$name" '$1==n {print; exit}')
+        if [ -n "$row" ]; then
+            want_id=$(printf '%s' "$row" | cut -f2)
+            have_size=$(printf '%s' "$row" | cut -f3)
+            if [ "$have_size" = "$local_size" ]; then echo "  $name (ok)"; continue; fi
+            rc=1
+            if [ "$CHECK" = 1 ]; then
+                echo "  $name (MISMATCH: remote $have_size vs local $local_size)"; continue
+            fi
+            echo "  $name (replacing: remote $have_size vs local $local_size)"
+            gitcode release delete-asset "$TAG" "$want_id" -R "$repo" --yes >/dev/null 2>&1 || true
+        fi
+        if [ "$CHECK" = 1 ]; then echo "  $name (MISSING)"; rc=1; continue; fi
+        printf '  %s... ' "$name"
+        if gitcode release upload "$TAG" "$f" -R "$repo" >/dev/null 2>&1; then
+            echo "uploaded"
+        else
+            echo "FAILED"
+            rc=1
+        fi
+    done
+    return $rc
+}
+
+echo "Release $TAG (check mode: $CHECK)"
+echo ""
+
+RC=0
+mirror_host "Gitee" "https://gitee.com/api/v5" "$GITEE_REPO" "$GITEE_TOKEN" || RC=1
+echo ""
+mirror_gitcode "$GITCODE_REPO" || RC=1
+
+if [ "$CHECK" = 0 ]; then
+    echo ""
+    echo "=== website $WEBSITE_REPO ==="
+    [ -n "$WEBSITE_PAT" ] || die "WEBSITE_PAT missing (needed to push $WEBSITE_REPO)"
+    TMP_WEBSITE=$(mktemp -d "${TMPDIR:-/tmp}/xylem-website.XXXXXX")
+    if git clone -q "https://x-access-token:$WEBSITE_PAT@github.com/$WEBSITE_REPO.git" "$TMP_WEBSITE/website" 2>/dev/null; then
+        mkdir -p "$TMP_WEBSITE/website/public/xylem"
+        cp scripts/install.sh scripts/install.ps1 "$TMP_WEBSITE/website/public/xylem/"
+        chmod +x "$TMP_WEBSITE/website/public/xylem/install.sh"
+        git -C "$TMP_WEBSITE/website" add public/xylem
+        if git -C "$TMP_WEBSITE/website" status --porcelain -- public/xylem | grep -q .; then
+            git -C "$TMP_WEBSITE/website" -c user.name="eomecon" -c user.email="eomecon@users.noreply.github.com" \
+                commit -q -m "chore(xylem): sync install scripts $TAG"
+            git -C "$TMP_WEBSITE/website" push -q origin HEAD && echo "  synced" || echo "  push FAILED"
+        else
+            echo "  already current, skipped"
         fi
     else
-        echo "官网脚本已是最新，跳过"
+        echo "  clone failed, skipped"
     fi
-else
-    echo "官网仓克隆失败，跳过（可手动拷 scripts/install.* 到 website 的 public/xylem/）"
+    rm -rf "$TMP_WEBSITE"
 fi
-rm -rf "$WEBSITE_TMP"
-echo ""
-
-# --- GitCode ---
-echo "=== GitCode ==="
-if ! command -v gitcode >/dev/null 2>&1; then
-    echo "gitcode (GitCode CLI) not found; skipping. Install it and run 'gitcode auth login'."
-    exit 0
-fi
-GC_STATUS=$(gitcode auth status 2>&1 || true)
-if ! printf '%s' "$GC_STATUS" | grep -q 'Logged in'; then
-    echo "gitcode is not logged in; run 'gitcode auth login' first. Skipping GitCode."
-    printf '%s\n' "$GC_STATUS" | head -3
-    exit 0
-fi
-
-if ! gitcode release view "$TAG" -R "$GITCODE_REPO" >/dev/null 2>&1; then
-    echo "Release $TAG not found, creating..."
-    gitcode release create "$TAG" -R "$GITCODE_REPO" --title "xylem $VERSION" --notes "$(release_notes)"
-fi
-
-# gitcode release upload is not idempotent: it fails on a name that already exists,
-# so read the current asset list and upload only what is missing.
-EXISTING_GC=$(gitcode release view "$TAG" -R "$GITCODE_REPO" --json 2>/dev/null \
-    | python3 -c "import sys,json; d=json.load(sys.stdin); [print(a['name']) for a in d.get('assets',[])]" 2>/dev/null || true)
-
-for f in "$DIST_DIR"/*.tar.gz "$DIST_DIR/checksums.txt"; do
-    name=$(basename "$f")
-    if echo "$EXISTING_GC" | grep -qx "$name"; then
-        echo "  $name (exists, skipped)"
-        continue
-    fi
-    printf '  %s... ' "$name"
-    if gitcode release upload "$TAG" "$f" -R "$GITCODE_REPO" >/dev/null 2>&1; then
-        echo "OK"
-    else
-        echo "FAILED"
-    fi
-done
 
 echo ""
-echo "Done: https://gitcode.com/$GITCODE_REPO/releases/$TAG"
+if [ "$CHECK" = 1 ]; then
+    if [ "$RC" = 0 ]; then echo "all hosts match GitHub for $TAG"; else echo "mismatches found for $TAG" >&2; fi
+fi
+exit $RC

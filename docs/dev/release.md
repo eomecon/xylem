@@ -113,6 +113,21 @@ gitcode release view v2.10.0 -R eomecon/xylem --json
 gitcode release delete-asset v2.10.0 <asset-id> -R eomecon/xylem --yes
 ```
 
+脚本现在自己会做这件事：按远端附件的**大小**与本地比对，不一致就删了重传；`--check`
+只对账不上传，不一致退出 1。
+
+### 两家镜像凭据与传输方式
+
+| 平台 | 传输 | 凭据来源 |
+|---|---|---|
+| Gitee | REST v5（`gitee.com/api/v5`，curl，**无需 CLI**） | `GITEE_TOKEN`，本地则读 `~/.config/gitee/credentials.yml` |
+| GitCode | 官方 `gitcode` CLI（公开 v5 API 不返回 release / 附件 id） | `GC_CONFIG_DIR` 下的登录态，本地默认 `~/.config/gc` |
+| 官网 `eomecon/website` | `git clone/push`（`x-access-token`） | `WEBSITE_PAT`，本地退回 `gh auth token` |
+
+GitHub Actions 的托管 runner **装不了 `gitcode`**：`gitcode.com/gitcode-cli/cli` 对
+`go install` 返回 403，`gitcode-cli/cli` 也没有 release 制品，GitHub 镜像仓的 `go.mod`
+声明的又是 `gitcode.com/...` 路径（module path 不匹配）。要做成全自动镜像，需要在本机
+注册一个 **self-hosted runner** 跑 mirror job（它已经有这两个 CLI 和登录态）。
 GitHub 上的制品由 tag 的 release workflow 生成：传错后 `gh run rerun <run-id>` 重跑
 那次 tag 的运行即可重新构建并覆盖（`workflow_dispatch` 不行，它的版本号会变成 `0.0.0-dev`）。
 
