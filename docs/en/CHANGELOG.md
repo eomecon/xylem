@@ -21,9 +21,6 @@ bumps, CI, docs and refactors wait for the next version). See `docs/dev/release.
 ### Changed
 - **The stats page is one dashboard**: the wall of cards became a single panel divided by whitespace only — six borderless KPI cells, a single hairline under table headers, and the same treatment on the providers and settings pages (columns collapse at ≤1200 / ≤700), so small and large screens look alike.
 - **The sidebar starts collapsed**: at every width, first visit is a 64px icon rail; the toggle expands it to 240px and the choice is remembered (`localStorage.xylem.sidebar`), with `title` labels while collapsed.
-- **The v2.9.0 features ship on by default**: prompt caching, the runaway-loop breaker, trajectory capture, knowledge-base injection and the SurrealDB projection no longer need opting in — write an explicit `false` (`trajectory.enable`, `storage.surrealdb.enable`, `cache.mode: "off"`, …) to turn one off. An omitted `enable` means on; an explicit `false` is preserved through `GET`/`PUT /api/config` and the config file instead of being flattened back by the default.
-- **A missing or unreachable SurrealDB degrades instead of failing**: the gateway logs one warning and keeps serving on the file ledger. An authentication failure is fatal *only* when `storage.surrealdb.enable: true` was written explicitly — there the typo is the operator's and is reported — while a default-on gateway (no `enable` in the file) warns and falls back, so a machine that never asked for the database still starts.
-- **`trajectory.retention_days` now actually applies**: `~/.xylem/trajectory.jsonl` is trimmed at startup — rows older than the window (default 14 days) and unparsable rows are dropped, and past 64 MiB the oldest records go first. The rewrite is atomic (temp file + rename) and a repeated startup rewrites nothing.
 
 ### Fixed
 - **Polling rebuilt the cards**: overview cards, recent requests, intents and client chips now update in place — DOM is written only when a value changes and rows / chips are reused by key, instead of `innerHTML` rebuilding on each poll.
@@ -31,6 +28,13 @@ bumps, CI, docs and refactors wait for the next version). See `docs/dev/release.
 - **English labels reverted to Chinese after a poll**: card labels and subtitles go through `tr()`, and composed strings (last N requests, cached X / Y) are built in the current language.
 - **Streamed answers rendered twice**: closing a stream (`ChatStream` / `AnthropicStream` / `ResponsesStream`) is now idempotent — the closing frames (`[DONE]` / `message_stop` / `response.completed`) are written once; and the `ErrNotStreamable` fallback only closes the stream when a chunk already reached the client instead of replaying the whole answer.
 - **Loop breaker false positives killed normal turns**: four bugs that let the synthetic breaker response overwrite real conversation — ① `extractToolCalls` no longer scans backwards past assistant messages without tool calls, so a plain text turn correctly resets the counter; ② the cooldown only intercepts requests with the same signature, different content passes through; ③ the feature hash now uses the full first user message (no more 200-char truncation), reducing counter collisions between different sessions; ④ retry detection: byte-identical request resubmissions no longer advance the loop counter, so client retries are not mistaken for a loop.
+
+## [2.9.0] - 2026-12-13
+
+### Changed
+- **The v2.9.0 features ship on by default**: prompt caching, the runaway-loop breaker, trajectory capture, knowledge-base injection and the SurrealDB projection no longer need opting in — write an explicit `false` (`trajectory.enable`, `storage.surrealdb.enable`, `cache.mode: "off"`, …) to turn one off. An omitted `enable` means on; an explicit `false` is preserved through `GET`/`PUT /api/config` and the config file instead of being flattened back by the default.
+- **A missing or unreachable SurrealDB degrades instead of failing**: the gateway logs one warning and keeps serving on the file ledger. An authentication failure is fatal *only* when `storage.surrealdb.enable: true` was written explicitly — there the typo is the operator's and is reported — while a default-on gateway (no `enable` in the file) warns and falls back, so a machine that never asked for the database still starts.
+- **`trajectory.retention_days` now actually applies**: `~/.xylem/trajectory.jsonl` is trimmed at startup — rows older than the window (default 14 days) and unparsable rows are dropped, and past 64 MiB the oldest records go first. The rewrite is atomic (temp file + rename) and a repeated startup rewrites nothing.
 
 ## [2.8.0] - 2026-12-12
 
