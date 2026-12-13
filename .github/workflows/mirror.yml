@@ -86,6 +86,17 @@ jobs:
           fi
           ./scripts/upload-release.sh "${args[@]}"
 
+      - name: Publish README
+        if: github.event_name != 'schedule'
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+        run: |
+          set -euo pipefail
+          export MIRROR_GITEE_URL="https://eomecon:${GITEE_TOKEN}@gitee.com/eomecon/xylem.git"
+          export MIRROR_GITCODE_URL="https://oauth2:${GITCODE_TOKEN}@gitcode.com/eomecon/xylem.git"
+          ./scripts/publish-readme.sh
+
       - name: Summary
         if: always()
         env:
