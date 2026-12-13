@@ -1,8 +1,11 @@
 # SurrealDB 集成：启动指南
 
-网关的运行时状态（请求日志、模型冷却）可以投影到 SurrealDB，获得结构化查询、聚合和
-实时订阅。**默认关闭**（`storage.surrealdb.enable: false`），不开这个开关时行为与旧版
-完全一致。设计取舍见 [docs/design/surrealdb-integration-design.md](../design/surrealdb-integration-design.md)。
+网关的运行时状态（请求日志、模型冷却、执行轨迹、修复知识）会投影到 SurrealDB，获得结构化查询、
+聚合和实时订阅。**默认开启**（`storage.surrealdb.enable: true`）：连不上数据库时启动打一条警告、
+自动降级回文件账本（`stats.jsonl` / `trajectory.jsonl`），网关照常服务；只有**显式写了**
+`"enable": true` 而认证失败时才在启动时报错退出（默认开启时认证失败也降级，只打警告）。
+显式写 `false` 则完全不连数据库，只用文件账本。设计取舍见
+[docs/design/surrealdb-integration-design.md](../design/surrealdb-integration-design.md)。
 
 两种启动方式，同一份代码：
 
@@ -141,7 +144,7 @@ curl -fsS http://127.0.0.1:10178/health
 
 | 字段 | 默认 | 含义 |
 |---|---|---|
-| `enable` | `false` | 总开关。false 时行为与旧版完全一致 |
+| `enable` | `true` | 总开关。默认开启；连不上数据库时降级为文件账本，写 `false` 则完全不连数据库 |
 | `endpoint` | `ws://127.0.0.1:20202` | WebSocket 地址。compose 内是 `ws://surrealdb:20202` |
 | `namespace` | `xylem` | SurrealDB namespace |
 | `database` | `gateway` | SurrealDB database |
@@ -168,7 +171,8 @@ XYLEM_SURREAL_USER / XYLEM_SURREAL_PASS（环境变量）
 启动时报错并提示设环境变量
 ```
 
-- **只有认证失败才退出**；连接失败不退出（降级回文件账本，网关照跑）。
+- **只有显式写了 `"enable": true` 而认证失败才退出**；连接失败不退出（降级回文件账本，网关照跑）；
+  默认开启时认证失败也降级，只打警告。
 - endpoint 指向非 loopback 且没有凭据时，启动打一条警告（不阻止，可能内网受信）。
 - 密码永远不进 `config.json` —— 它会被备份、被 `GET /api/config` 返回、被贴进 issue。
 
@@ -177,7 +181,7 @@ XYLEM_SURREAL_USER / XYLEM_SURREAL_PASS（环境变量）
 | 症状 | 原因 | 处理 |
 |---|---|---|
 | 启动报 `surrealdb auth failed` | 凭据缺失或错误 | 设 `XYLEM_SURREAL_USER/PASS`；无认证实例把这两个变量删掉 |
-| 日志出现 `falling back to file ledger` | 数据库连不上 | 检查 `curl http://127.0.0.1:20202/health`；网关在降级工作，DB 恢复后泵自动接上 |
+| 日志出现 `falling back to file ledger` | 数据库连不上（默认开启时属正常降级）| 检查 `curl http://127.0.0.1:20202/health`；网关在降级工作，DB 恢复后泵自动接上 |
 | 端口冲突 | 20202 已被别的进程占用 | `lsof -i :20202` 查占用；或改配置的 `endpoint` 和库的 `--bind` |
 | 历史查询 404 | `enable: false` | `/api/stats/history` 只在开启后注册 |
 | 想跑裸 SurrealQL | 默认关闭注入面 | 开 `allow_raw_sql: true` 且确认只监听 `127.0.0.1`，再用 `/api/stats/query` |

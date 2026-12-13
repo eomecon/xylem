@@ -102,11 +102,12 @@ make stable-docker
 网关监听 `:10178`，SurrealDB 监听 `:20202`。详见 [SurrealDB 启动指南](docs/guide/surrealdb.md)。
 只想写代码调试、不想动正式数据时，用 `make dev`（本地二进制，`:10179`，数据在 `~/.xylem-verify`）。
 
-**（可选）SurrealDB 集成**
+**SurrealDB 集成（默认开启）**
 
-请求日志的结构化查询、实时订阅、14 天历史保留需要 SurrealDB，**默认关闭**，
-不开时行为与旧版完全一致。部署有 docker-compose 全栈与本地两种方式，步骤、配置字段、
-认证与排错见 [SurrealDB 集成：启动指南](docs/guide/surrealdb.md)。
+请求日志的结构化查询、实时订阅、14 天历史保留、执行轨迹与知识库都走 SurrealDB，默认开启；
+连不上数据库时自动降级回文件账本（`stats.jsonl` / `trajectory.jsonl`），网关照常服务，
+显式写 `storage.surrealdb.enable: false` 才关闭。部署有 docker-compose 全栈与本地两种方式，
+步骤、配置字段、认证与排错见 [SurrealDB 集成：启动指南](docs/guide/surrealdb.md)。
 
 ## 支持矩阵
 
