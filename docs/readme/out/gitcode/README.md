@@ -1,20 +1,23 @@
 # Xylem
 
-单二进制 AI 网关。把多家厂商收进一个本地端点，协议自动互转，厂商 key 不出本机。
+agent 的最后一公里：一个本地端点接厂商，一个交互界面写配置。密钥收在一处，切换只改一个地方。
 
 ![控制台](docs/assets/console.png)
 
 [![go](https://img.shields.io/badge/go-1.27%2B-blue)](go.mod)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-`安装` · `5 分钟接入` · `支持矩阵` · `和同类比` · `文档` · `排错`
+`安装` · `两个工具` · `五分钟跑通` · `边界` · `文档`
 
 ## 它解决什么
 
-Claude Code 只认 Anthropic、Codex 只认 Responses、别的工具只认 OpenAI Chat……
-每接一家厂商就要改一次客户端配置，key 散落在各个工具里。
+三五个 agent，就有三五份 key、三五种配置格式、三套协议。换一次厂商，每多一个 agent 就多改一处。
 
-Xylem 让客户端只认 `http://127.0.0.1:10178`，剩下的它来转。
+Xylem 走完这一公里：
+
+- **密钥收成一处**：厂商 key 只存在 gateway 的本机配置里，各 agent 只填本地占位 —— 轮换改一处，接上的 agent 一起生效
+- **切换只改一个地方**：客户端永远只认 `127.0.0.1:10178`，换厂商改 gateway 这边就行，不用逐个改 agent
+- **配置写一次**：`xylem tui` 选 agent、选模型，按各自文件格式写入，写前备份成 `*.bak-<时间戳>`，改坏能还原
 
 ## 能做什么
 

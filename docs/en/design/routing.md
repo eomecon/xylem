@@ -1,6 +1,10 @@
 # Routing
 
-The `model` field in the request decides how an upstream is chosen:
+## Several providers — which one to pick
+
+You've configured several providers and models. A request comes in — which one handles it? Pin one model and a single outage breaks the whole chain; leave it to each client and every agent has to write its own fallback logic.
+
+Xylem turns selection into three forms, covering every case:
 
 | Form | Behavior |
 |---|---|

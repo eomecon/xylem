@@ -1,5 +1,9 @@
 # Troubleshooting
 
+## Start here when something goes wrong
+
+Error messages that don't make sense, config changes that don't take effect, agents that won't connect — these usually have a fixed answer. Grouped by scenario: find yours and follow it.
+
 ## The gateway won't start
 
 **`config not found`**: the gateway never creates a config on its own.

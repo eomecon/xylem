@@ -4,9 +4,13 @@
 
 {{badges}}
 
-One local endpoint for every model vendor. Claude Code, Codex CLI, OpenCode, omp, Hermes Agent and other agents connect directly (press Enter in the TUI to install or update);
-the gateway handles protocol translation, model selection and upstream credentials, so clients only
-know one address and vendor keys never leave your machine.
+Your agents work. Getting them onto models is the last mile.
+
+Run a few agents and you end up with a key in each, as many config formats as agents, and three protocols to juggle. Change vendors and you edit every one of them. Xylem covers that last mile:
+
+- **Keys in one place**: vendor keys sit in the gateway's local config; each agent just points at localhost — rotate a key once and every agent picks it up
+- **Switch vendors in one place**: clients only ever know `127.0.0.1:10178`, so changing vendors is a gateway-side edit, not a round of edits across agents
+- **Config written once**: `xylem tui` takes the agent and the model, writes each one in its own format, and backs the file up as `*.bak-<timestamp>` first
 
 ## Features
 

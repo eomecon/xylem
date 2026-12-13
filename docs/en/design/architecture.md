@@ -1,5 +1,15 @@
 # Architecture
 
+## Why it's shaped this way
+
+A few agents, three protocols, several vendors. If every agent talks to vendors directly, keys scatter across all of them, and switching vendors means editing every agent.
+
+Xylem's design goals:
+
+- **One endpoint**: clients only know `127.0.0.1:10178`, they don't need to know what's behind it
+- **Protocol translation**: OpenAI Chat, Anthropic Messages, OpenAI Responses — three entrypoints, one internal structure
+- **Keys stay on the machine**: vendor keys live in the gateway's config only; clients just point at localhost
+
 ## Data flow
 
 ```

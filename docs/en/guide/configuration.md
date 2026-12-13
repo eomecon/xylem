@@ -1,6 +1,12 @@
 # Configuration
 
-The config file lives at `~/.xylem/config.json` by default (always saved with two-space indentation):
+## Write it once, then forget about it
+
+Every agent keeps its config somewhere else, under its own field names and format. Get one wrong and it usually won't complain — it just quietly falls back to a default, and you find out from the output.
+
+`xylem tui` turns that into two choices: which agent, which model. It writes the file, backing it up as `*.bak-<timestamp>` first.
+
+If you'd rather write it by hand, the config file lives at `~/.xylem/config.json` (always saved with two-space indentation):
 
 - Directory permissions `0700`, file permissions `0600`
 - The `AI_GATEWAY_CONFIG` environment variable can point at another path
