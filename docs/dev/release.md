@@ -128,6 +128,30 @@ GitHub Actions 的托管 runner **装不了 `gitcode`**：`gitcode.com/gitcode-c
 `go install` 返回 403，`gitcode-cli/cli` 也没有 release 制品，GitHub 镜像仓的 `go.mod`
 声明的又是 `gitcode.com/...` 路径（module path 不匹配）。要做成全自动镜像，需要在本机
 注册一个 **self-hosted runner** 跑 mirror job（它已经有这两个 CLI 和登录态）。
+
+### 凭据怎么给多个仓库用
+
+`eomecon` 是**用户账号**，不是组织 —— GitHub 的用户账号没有"账号级 secret"，只有组织
+才支持 `gh secret set NAME --org <org> --visibility all`。所以现在两种做法：
+
+1. **复制到每个仓库**（现在这样）：`scripts/sync-repo-secrets.sh --all` 会把
+   `GITEE_TOKEN`、`GITCODE_TOKEN` 写到账号下所有仓库，`WEBSITE_PAT` 只写给需要推官网的
+   仓库。**token 轮换后重跑一次**，新建的仓库也重跑一次就补齐。
+   ```bash
+   ./scripts/sync-repo-secrets.sh --all --dry-run          # 先看会动哪些仓库
+   ./scripts/sync-repo-secrets.sh --all                    # 写 GITEE/GITCODE
+   ./scripts/sync-repo-secrets.sh --repos xylem --secrets WEBSITE_PAT
+   ```
+2. **把账号转成组织**（Settings → Account → Convert account to organization）：仓库路径
+   `eomecon/x` 不变，之后一份 org secret 全仓继承，不用再复制。转换不可逆，账号类型、
+   计费、PAT 归属都会变，属于一次性决定。
+
+注意 token 只能放 **Secrets**，不能放 **Variables**：Variables 在 workflow 里以
+`vars.*` 明文可读，公开仓库任何人都能看到，密钥写进去等于公开。
+
+`WEBSITE_PAT` 目前是个人 token（权限很宽），只发给了 `xylem` 一个仓库。更稳的做法是建
+一个**限定 `eomecon/website` 的 fine-grained PAT**（Contents: read/write）替换它，这样
+即使某个 workflow 被投毒，拿到的也只是官网仓的写权限。
 GitHub 上的制品由 tag 的 release workflow 生成：传错后 `gh run rerun <run-id>` 重跑
 那次 tag 的运行即可重新构建并覆盖（`workflow_dispatch` 不行，它的版本号会变成 `0.0.0-dev`）。
 
