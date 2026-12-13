@@ -79,8 +79,8 @@ xylem_windows_arm64.tar.gz
 checksums.txt
 ```
 
-版本号通过 `-ldflags "-X github.com/eomecon/xylem/internal/cli.version=${tag}"` 注入，
-`xylem version` 输出应与 tag 一致。
+版本号通过 `-ldflags "-X github.com/eomecon/xylem/internal/version.Version=${tag}"` 注入
+（`internal/cli.Version()` 转发该值），`xylem version` 输出应与 tag 一致。
 
 ## 镜像与官网
 

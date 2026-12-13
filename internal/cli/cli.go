@@ -12,13 +12,11 @@ import (
 	"github.com/eomecon/xylem/internal/fsx"
 	"github.com/eomecon/xylem/internal/i18n"
 	"github.com/eomecon/xylem/internal/modelspec"
+	"github.com/eomecon/xylem/internal/version"
 )
 
-// Version is injected at build time via -ldflags "-X ...internal/cli.version=..."
-var version = "0.1.0"
-
-// Version returns the injected version.
-func Version() string { return version }
+// Version returns the build version (injected into internal/version at link time).
+func Version() string { return version.Version }
 
 // langSource records where the current language came from, for `xylem lang` to display.
 var langSource = ""

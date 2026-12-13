@@ -702,7 +702,7 @@ func TestSessionHeaderInjected(t *testing.T) {
 	if gotSession == "" || len(gotSession) != 32 {
 		t.Fatalf("want generated 32-hex session header, got %q", gotSession)
 	}
-	if gotUA != "xylem-gateway/1.0" {
+	if !strings.HasPrefix(gotUA, "xylem-gateway/") {
 		t.Fatalf("want gateway user-agent, got %q", gotUA)
 	}
 

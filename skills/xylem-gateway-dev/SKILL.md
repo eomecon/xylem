@@ -106,6 +106,36 @@ models map (`opencode.go`), `tui.confirm_auto` (`i18n.go`), the router comment, 
 plus its `index.html` translation-map key, `AGENTS.md`, `docs/design/routing.md`,
 `docs/guide/troubleshooting.md`, both CHANGELOGs, and the tests.
 
+**The console's initial view must be decided before the first paint.** `#viewProviders` and its
+sidebar link shipped with a hardcoded `active` class, while `app.js` switched to the hash view in a
+`setTimeout(…, 100)` — so a refresh painted the providers view first and then jumped, which reads as
+a flicker. Fix shape: strip the hardcoded `active` from both the view div and its sidebar link, and
+put a **network-free inline script** before `app.js` that reads `location.hash` and sets both
+`.view.active` and `.sidebar-item.active`. Setting only the view leaves the sidebar highlighted on
+the wrong item, which is still visible. Verify with `Page.addScriptToEvaluateOnNewDocument` +
+`requestAnimationFrame` recording the **first frame**'s `.view.active` and `.sidebar-item.active`,
+and pass through `about:blank` before each probe: a same-origin hash change does not reload the
+document, so the measurement would otherwise be the previous page's first frame.
+
+**A polled view updates values in place, never by rebuilding the DOM.** The stats view refreshes
+every 3s; `innerHTML` on the card grid and the recent table recreated every node on every poll, so
+the page visibly jumped even when no data had changed. Build the shell once (cards with
+`data-val`/`data-sub` hooks, one `<table>` with a `<tbody>`), then write only the values that differ;
+for lists, keep a keyed node per row/chip and rewrite a row's cells only when its rendered content
+changed. Verify with a `MutationObserver` on the grid and the tbody: three polls must produce **zero**
+`childList` mutations, and a new request must add exactly one row while the existing row nodes
+survive (tag one with an expando and check it after the poll).
+
+**The console separates by whitespace, not by lines.** The owner's words: no criss-crossing
+hairlines, no per-section borders, "aesthetic OCD". One panel surface (`--card`, radius 12, **no**
+border — dark and light palettes both differ enough from the page), sections told apart by 24–32px
+of padding and small muted titles (12px, letter-spacing .06em). Tables get exactly one hairline,
+under the header row; body rows are separated by height and a hover tint, never by lines. Chips are
+a 5% ink tint, not outlined. Verify by counting elements inside `.dash` that have a border on all
+four sides — it must be zero, and the only remaining borders should be `th` underlines plus
+buttons/inputs. Also check `:root[data-theme="light"] .stat-card` — the light theme re-adds a tint
+that turns KPI cells back into cards unless `.dash` overrides it.
+
 ## Intent selection and provider order
 
 Selection is two steps, in this order:
@@ -367,6 +397,31 @@ MINOR 给新增的用户可见能力，PATCH 给改变结果的修复，前三�
 
 When tempted to copy one of these three, extend the shared package instead: the copies drifted in
 mode/dir permissions and in which headers got flushed.
+
+## Upstream attribution (the gateway is the app)
+
+Every outbound provider request calls `core.ensureAttributionHeaders`, **after** `applyHeaders`, so
+the gateway's identity wins over anything a client passed through — a client that could set these
+would be able to book the traffic under someone else's name (LiteLLM takes the same line: it never
+forwards a client's `User-Agent` or attribution headers).
+
+- `HTTP-Referer: https://github.com/eomecon/xylem` — OpenRouter's primary identifier; it is the
+  app's key, so changing it re-registers the app. `X-OpenRouter-Title: xylem` is the current display
+  name, `X-Title` is the legacy alias and is still sent, `X-OpenRouter-Categories:
+  cli-agent,programming-app` files the app in the marketplace (max 2, from their fixed list).
+- Do **not** send `X-OpenRouter-App-Visibility` — it only matters on first registration, and omitting
+  it means a public app page in their rankings, which is the only public vendor "stats pool" there is
+  (Anthropic only advises integrations to set a `User-Agent`; OpenAI has no app attribution at all).
+- `User-Agent` is `xylem-gateway/<version>`, built by `internal/version` and injected with
+  `-X …/internal/version.Version=` from both the Makefile and `.github/workflows/release.yml`. Do not
+  reintroduce a version literal in `internal/cli`.
+- Verify against a live echo upstream that records inbound headers, not just unit tests: assert the
+  five headers and the absence of visibility, then send a client `HTTP-Referer` and confirm the
+  provider still sees xylem's.
+
+For adoption numbers, vLLM is the model to copy: a local `usage_stats.json` the user can `tail`, exits
+via `DO_NOT_TRACK` / `VLLM_NO_USAGE_STATS` / a `do_not_track` file, a 10-minute heartbeat, and only
+version/platform/model/flag data — never prompts.
 
 ## Data safety
 

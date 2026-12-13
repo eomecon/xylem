@@ -327,8 +327,8 @@ func streamOpenAI(ctx context.Context, c *OpenAIChatClient, req *ChatRequest, mo
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Accept", "text/event-stream")
-	httpReq.Header.Set("User-Agent", "xylem-gateway/1.0")
 	applyHeaders(httpReq, req.Headers)
+	ensureAttributionHeaders(httpReq)
 	if apiKey != "" {
 		httpReq.Header.Set("Authorization", "Bearer "+apiKey)
 		httpReq.Header.Del("X-Api-Key")

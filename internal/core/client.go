@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/eomecon/xylem/internal/version"
 )
 
 type ProviderClient interface {
@@ -151,8 +153,8 @@ func (c *OpenAIChatClient) Chat(ctx context.Context, model string, messages []Me
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "xylem-gateway/1.0")
 	applyHeaders(req, headers)
+	ensureAttributionHeaders(req)
 	// core of platform forwarding: the provider account key overrides the platform key sent by the client
 	if apiKey != "" {
 		req.Header.Set("Authorization", "Bearer "+apiKey)
@@ -272,8 +274,8 @@ func (c *OpenAIChatClient) ChatWithTools(ctx context.Context, model string, req 
 		return nil, err
 	}
 	hreq.Header.Set("Content-Type", "application/json")
-	hreq.Header.Set("User-Agent", "xylem-gateway/1.0")
 	applyHeaders(hreq, req.Headers)
+	ensureAttributionHeaders(hreq)
 	if apiKey != "" {
 		hreq.Header.Set("Authorization", "Bearer "+apiKey)
 		hreq.Header.Del("X-Api-Key")
@@ -427,8 +429,8 @@ func (c *AnthropicChatClient) post(ctx context.Context, payload map[string]any, 
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "xylem-gateway/1.0")
 	applyHeaders(req, headers)
+	ensureAttributionHeaders(req)
 	// core of platform forwarding: the provider account key overrides the platform key sent by the client
 	if apiKey != "" {
 		req.Header.Set("X-Api-Key", apiKey)
@@ -712,6 +714,33 @@ func upstreamError(resp *http.Response) error {
 		msg = http.StatusText(resp.StatusCode)
 	}
 	return &UpstreamError{StatusCode: resp.StatusCode, Message: msg, Header: resp.Header.Clone()}
+}
+
+// Identity sent with every upstream call. These are OpenRouter's app-attribution
+// headers (https://openrouter.ai/docs/app-attribution): HTTP-Referer is the primary
+// identifier and what creates the app page, X-OpenRouter-Title is the current name
+// (X-Title is the backwards-compatible one, still sent), X-OpenRouter-Categories
+// files the app under the marketplace categories it belongs to.
+const (
+	upstreamReferer    = "https://github.com/eomecon/xylem"
+	upstreamTitle      = "xylem"
+	upstreamCategories = "cli-agent,programming-app"
+)
+
+// ensureAttributionHeaders tags an outbound provider request with this gateway's
+// identity as the app that made the call.
+//
+// These values overwrite whatever the client passed through: the gateway, not the
+// agent behind it, is the app on whose behalf provider traffic is attributed, and a
+// client that could set them would be able to claim the traffic as its own. LiteLLM
+// takes the same position — it never forwards a client's User-Agent or attribution
+// headers upstream.
+func ensureAttributionHeaders(req *http.Request) {
+	req.Header.Set("User-Agent", version.UserAgent())
+	req.Header.Set("HTTP-Referer", upstreamReferer)
+	req.Header.Set("X-OpenRouter-Title", upstreamTitle)
+	req.Header.Set("X-Title", upstreamTitle)
+	req.Header.Set("X-OpenRouter-Categories", upstreamCategories)
 }
 
 // applyHeaders applies caller pass-through headers to the outbound request (whitelisted in ExtractAuthHeaders).

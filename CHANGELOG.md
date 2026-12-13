@@ -12,6 +12,10 @@
 
 ## [未发布]
 
+### 新增
+- **上游请求带上项目标识，进厂商归因池**：所有发往厂商的请求（OpenAI 兼容、Anthropic、两种流式）都带 `HTTP-Referer: https://github.com/eomecon/xylem`、`X-OpenRouter-Title: xylem`（现行头名，`X-Title` 同时保留作兼容）、`X-OpenRouter-Categories: cli-agent,programming-app`，不发送 `X-OpenRouter-App-Visibility`，因此 OpenRouter 会为 xylem 建**公开** app 页并计入排行榜。这些头由网关**覆盖**客户端传值：网关才是发起调用的那个 app，客户端不能把流量记到自己名下（非归因头照常透传）。
+- **`User-Agent` 带上版本**：`xylem-gateway/<version>`（版本经新增的 `internal/version` 在链接期注入），厂商侧排障与用量面板都按 UA 识别集成方。
+
 ### 修复
 - **流式回答被渲染成两遍**：三种流式帧格式（`ChatStream` / `AnthropicStream` / `ResponsesStream`）的收尾改为幂等——终止帧（`[DONE]` / `message_stop` / `response.completed`）只发一次；`ErrNotStreamable` 回退在已经有分块送达客户端时只收尾、不再重放整条答案。
 

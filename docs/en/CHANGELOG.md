@@ -12,6 +12,10 @@ bumps, CI, docs and refactors wait for the next version). See `docs/dev/release.
 
 ## [Unreleased]
 
+### Added
+- **Upstream calls carry the project identity and enter provider attribution**: every provider request (OpenAI-compatible, Anthropic, both streaming paths) sends `HTTP-Referer: https://github.com/eomecon/xylem`, `X-OpenRouter-Title: xylem` (the current header name, with `X-Title` kept for compatibility) and `X-OpenRouter-Categories: cli-agent,programming-app`. No `X-OpenRouter-App-Visibility` is sent, so OpenRouter creates a **public** app page for xylem and counts its traffic in the rankings. The gateway **overwrites** client-supplied values: the gateway is the app making the call and a client must not be able to claim the traffic (non-attribution pass-through headers still reach the provider).
+- **`User-Agent` now carries the version**: `xylem-gateway/<version>`, injected at link time through the new `internal/version` package — providers identify integrations by that string in support and usage views.
+
 ### Changed
 - **The v2.9.0 features ship on by default**: prompt caching, the runaway-loop breaker, trajectory capture, knowledge-base injection and the SurrealDB projection no longer need opting in — write an explicit `false` (`trajectory.enable`, `storage.surrealdb.enable`, `cache.mode: "off"`, …) to turn one off. An omitted `enable` means on; an explicit `false` is preserved through `GET`/`PUT /api/config` and the config file instead of being flattened back by the default.
 - **A missing or unreachable SurrealDB degrades instead of failing**: the gateway logs one warning and keeps serving on the file ledger. An authentication failure is fatal *only* when `storage.surrealdb.enable: true` was written explicitly — there the typo is the operator's and is reported — while a default-on gateway (no `enable` in the file) warns and falls back, so a machine that never asked for the database still starts.
