@@ -98,7 +98,7 @@ Docs are currently written in Chinese.
 
 ## Contributing
 
-The repo ships agent conventions in [`AGENTS.md`](docs/../AGENTS.md) (imported by Claude Code via `CLAUDE.md`):
+The repo ships agent conventions in [`AGENTS.md`](AGENTS.md) (imported by Claude Code via `CLAUDE.md`):
 build commands, layering rules, verification checklist and known pitfalls. Implementation code is
 standard Go; routes use the standard library `net/http` `ServeMux` and there is no code-generation
 toolchain (`app/routes_gen.go` is produced by `go run ./tools/genroutes` from `routes/routes.json`).
@@ -111,4 +111,4 @@ changes: [CHANGELOG.en.md](CHANGELOG.md).
 
 ## License
 
-[MIT](docs/../LICENSE)
+[MIT](LICENSE)
