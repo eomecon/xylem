@@ -91,7 +91,7 @@ PR 流程就行（PR 描述里说明「无关联 issue」）。
 
 ### Issue 的生命周期
 
-```
+```text
 open → (认领留言) → in progress → (PR 关联) → closed
 ```
 
@@ -104,7 +104,7 @@ open → (认领留言) → in progress → (PR 关联) → closed
 
 ### 命名
 
-```
+```text
 <类型>/<短横线英文简述>
 ```
 
@@ -164,7 +164,7 @@ Closes #N
 
 - **发版时回头补会丢细节**。跨了几个 PR 之后，阶梯是 7 档还是 4 档、连续几次升档这类数字
   只能靠翻 diff 或抄 PR 标题回忆。写出来的条目会退化成标题复述。
-- **在功能 PR 里直接写版本段是错的**。写的时候版本号还没定（要按 `release.md` 的四段规则
+- **在功能 PR 里直接写版本段是错的**。写的时候版本号还没定（要按 `release.md` 的三段规则
   算），写死了版本号就可能跟最终算出来的不一致。
 - **`[未发布]` 段就是为这个设计的**：写的时候不知道版本号，但知道改了什么。
 
@@ -219,8 +219,8 @@ git branch -d <分支>
 发版是**独立的步骤**，不跟功能 PR 混在一起：
 
 1. 功能 PR 全部合并
-2. `docs/dev/release.md` 的规则决定版本号（四个段，自上而下判断，一次只进一段）
-3. 单独的 `chore(release): vX.Y.Z.W` commit
+2. `docs/dev/release.md` 的规则决定版本号（三段，自上而下判断，一次只进一段）
+3. 单独的 `chore(release): vX.Y.Z` commit
 4. 打 tag、推送 tag、发 GitHub Release
 5. Release 正文用 `.github/RELEASE_NOTES_TEMPLATE.md`
 
@@ -228,17 +228,16 @@ git branch -d <分支>
 CHANGELOG 条目要在功能 PR 里写（写进 `[未发布]` 段，见上文「CHANGELOG 条目跟着功能 PR 走」），
 发版时只做 `[未发布]` → 版本段的改名。
 
-### 版本号的四段
+### 版本号的三段
 
 | 段 | 什么时候进 |
 |---|---|
-| MAJOR | 不兼容改动 |
-| MINOR | 新的用户可见能力 |
+| MAJOR | 不兼容改动（2.x 期间不升；3.0 起才按 SemVer 走） |
+| MINOR | 新的用户可见能力；2.x 期间也承载破坏性变更 |
 | PATCH | 改了结果的修复 |
-| BUILD | 前三段都不动（依赖升级、CI、文档、代码整理） |
 
-本仓现在在 `v2.3.0.0`。测试基建、CI 配置、文档这类改动进 BUILD 段
-（`v2.3.0.0` → `v2.3.0.1`）。
+依赖升级、CI、文档、代码整理这类改动不单独发版，攒进下一个有功能或修复的版本。
+当前版本看最新 tag（`git tag --sort=-v:refname | head -1`），规则细节见 `release.md`。
 
 ## 给 agent 的执行约定
 
@@ -282,7 +281,7 @@ git checkout main && git pull && git branch -d <分支>
 
 本机的 GitHub URL 全局解析成 SSH：
 
-```
+```text
 url.git@github.com:.insteadOf https://github.com/
 ```
 

@@ -8,7 +8,7 @@ slowing down every round — and **nothing ever marks it "don't try for now"**.
 
 Upstream returns:
 
-```
+```text
 upstream error: {"error":{"message":"This API key has expired, please set a valid time window"}}
 ```
 
@@ -299,7 +299,7 @@ Follow the existing package layout and naming style; don't introduce a new top-l
 
 ### File layout
 
-```
+```text
 internal/core/
 ├── router_cooldown.go       # new: cooldown state machine (escalate, de-escalate, Retry-After, persistence, provider ordering)
 ├── router_cooldown_test.go  # new: state-machine unit tests (no network)

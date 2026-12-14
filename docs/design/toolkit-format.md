@@ -23,7 +23,7 @@ domain / actions / tags / sha256）在外置 `toolkit/catalog.json`。实测三�
 
 ## 格式
 
-```
+```text
 --- xylem-skill v1 ---
 {
   "name": "code-review",
@@ -83,7 +83,7 @@ One line per finding: file:line — what breaks.
 
 ### 小节
 
-```
+```text
 :::section id=<id> [title="..."] [when="*.go, *.ts"] [always]
 正文 markdown
 :::
@@ -112,7 +112,7 @@ One line per finding: file:line — what breaks.
 
 实测 `code-review` 和 `repo-audit` 有四个小节完全相同：
 
-```
+```text
 repo-audit#language-rules--default            == code-review#language-rules--default   (406B)
 repo-audit#language-rules--go                 == code-review#language-rules--go        (2444B)
 repo-audit#language-rules--typescript-javascript == code-review#…                       (586B)
@@ -123,7 +123,7 @@ repo-audit#language-rules                    == code-review#language-rules      
 
 语法 `[source!]skill#section`：
 
-```
+```text
 code-review#language-rules--go                  同目录
 xylem-toolkit!code-review#language-rules--go    另一个仓库 / 来源
 https://git.example/r.git!code-review#go        直接写 URL
@@ -171,7 +171,7 @@ https://git.example/r.git!code-review#go        直接写 URL
 
 ## 转换实测（`go test ./internal/skillfile -run TestConvertRealToolkit -v`）
 
-```
+```text
 lazy-coding   2711B whole | head  257B |  2 sections | largest the-smallest-complete-change 2032B (84%)
 code-review   7158B whole | head  234B |  9 sections | largest language-rules--go           2444B (37%)
 repo-audit    7318B whole | head  283B |  8 sections | largest language-rules--go           2444B (37%)

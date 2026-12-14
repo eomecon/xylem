@@ -26,9 +26,9 @@ xylem-gateway 本机只分两档数据环境：**验证**（verify）和**正式
 
 编译后本地跑，改 `*.go` 自动重建并重启进程。数据用 `~/.xylem-verify`，和正式完全隔离。
 
-```sh
+```bash
 make dev
-# dev: http://localhost:10179  data=/data/home/kube/.xylem-verify  (watching *.go — Ctrl-C to stop)
+# dev: http://localhost:10179  data=~/.xylem-verify  (watching *.go — Ctrl-C to stop)
 ```
 
 - 打开 `http://localhost:10179/ui/`（落地页）/ `http://localhost:10179/ui/console/`（控制台）
@@ -39,14 +39,14 @@ make dev
 
 构建 `xylem-gateway:dev` 镜像并起验证栈（端口 `10179` / surreal `20203`，独立 compose 项目 `xylem-verify`）。
 
-```sh
+```bash
 make dev-docker
 # VERIFY gateway   http://localhost:10179   (image xylem-gateway:dev)
 ```
 
 配套：
 
-```sh
+```bash
 make dev-logs            # 跟验证栈日志
 make dev-shell           # 进验证栈容器
 make dev-docker-down     # 停掉（卷保留）
@@ -63,14 +63,14 @@ make dev-docker-down     # 停掉（卷保留）
 构建 `xylem-gateway:stable` 镜像并起正式栈（端口 `10178` / surreal `20202`）。
 项目名固定 `xylem-gateway`，与主工作区起的正式容器同一个——从 worktree 里跑也不会起成新栈撞端口。
 
-```sh
+```bash
 make stable-docker
 # PROD gateway   http://localhost:10178   (image xylem-gateway:stable)
 ```
 
 配套：
 
-```sh
+```bash
 make stable-logs         # 跟正式日志
 make stable-shell        # 进正式容器
 make stable-restart      # 只重启进程，不重建镜像
@@ -82,7 +82,7 @@ make stable-docker-down  # 停掉（卷保留）
 本地二进制跑正式数据 `~/.xylem`、端口 `10178`。因为 `10178` 平时被正式容器占着，
 它会先检查端口：被占用就提示先 `make stable-docker-down`。
 
-```sh
+```bash
 make stable
 ```
 
@@ -100,7 +100,7 @@ make stable
 
 ## 常用工具目标（与运行无关）
 
-```sh
+```bash
 make build      # 编译 ./app -> ./xylem
 make check      # pre-commit 门禁（genroutes --check + build + vet + test）
 make test       # 单测

@@ -24,7 +24,7 @@ OUT="$DEST_ROOT/src/content/docs/xylem"
 
 mkdir -p "$OUT"
 python3 - "$OUT" "$SRC_ROOT/docs" <<'PY'
-import json, pathlib, re, sys
+import json, os, pathlib, re, sys
 
 out = pathlib.Path(sys.argv[1])
 docs = pathlib.Path(sys.argv[2])
@@ -61,10 +61,10 @@ REPO = "https://github.com/eomecon/xylem/blob/main"
 def rewrite_links(text, src_rel, lang):
     """文档之间的相对链接改成站点地址；仓库里其他文件改成 GitHub 地址。
 
-    源文件在 docs/<section>/ 下，英文版在 docs/en/<section>/ —— 都按中文版的位置解析，
-    否则英文版多一层目录，../../ 会指到 docs/ 里去。
+    相对链接按源文件自己的位置解析：中文版在 docs/<section>/，英文版在 docs/en/<section>/。
+    这样同一份链接在仓库里点得开，在站点上也指得对。
     """
-    base = (docs / src_rel).parent
+    base = (docs / src_rel).parent if lang == "zh" else (docs / "en" / src_rel).parent
     repo_root = docs.parent
 
     def repl(match):
@@ -79,14 +79,16 @@ def rewrite_links(text, src_rel, lang):
         except ValueError:
             pass
         else:
-            slug = SLUGS.get(rel)
+            # 英文源在 docs/en/ 下，查 slug 时去掉这层前缀；查不到仍按原路径回退 GitHub
+            page_rel = rel[len("en/"):] if rel.startswith("en/") else rel
+            slug = SLUGS.get(page_rel)
             if slug:
                 return f"]({SITE}/{lang}/docs/xylem/{slug}{suffix})"
             return f"]({REPO}/docs/{rel}{suffix})"
         # 仓库里文档以外的文件（config/example.json、.github/release.yml、AGENTS.md…）
-        try:
-            rel_repo = resolved.relative_to(repo_root.resolve()).as_posix()
-        except ValueError:
+        # 用 normpath 折叠 ../ 而不 resolve：链接目标即使还没创建，也能得到规整的仓库路径
+        rel_repo = os.path.relpath(os.path.normpath(base / path), repo_root).replace(os.sep, "/")
+        if rel_repo.startswith(".."):
             return match.group(0)
         return f"]({REPO}/{rel_repo}{suffix})"
 

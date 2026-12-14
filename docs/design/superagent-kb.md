@@ -36,7 +36,7 @@
 
 正文一律放仓内 `docs/kb/`，KB 只建索引与分发，**不反向写入、不允许只有 KB 里才有的内容**。
 
-```
+```text
 docs/kb/
   norms/      NORM-001-*.md  NORM-002-*.md
   adr/        ADR-001-*.md
@@ -68,7 +68,7 @@ enforced_by: lint:revive/xxx    # 可选，见第 5 节
 
 ## 4. 工具接口（MCP）
 
-```
+```text
 kb.norms(project)                 -> 该 scope 下所有 active 规范全文（带预算裁剪）
 kb.search(q, scope, type?, k=5)   -> 决策/经验条目：id、标题、片段、出处路径
 kb.get(id)                        -> 单条全文（追引用用）

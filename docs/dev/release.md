@@ -62,14 +62,14 @@ git push origin main && git push origin vX.Y.Z
 gh release edit vX.Y.Z --notes-file notes.md
 ```
 
-发版前确认 `[未发布]` 段里的条目确实都进了这一版 —— 攒了没发的改动（比如纯文档、CI、测试基建这类
-不值得单独成版的改动）应该留在 `[未发布]` 里，不跟着这一版走。
+发版前确认 `[未发布]` 段里的条目确实都进了这一版。不该单独成版的改动（纯文档、CI、测试基建）本来就不写进
+`[未发布]`，而是攒到下一个有功能或修复的版本一起走。
 
 ## 制品
 
 `.github/workflows/release.yml` 交叉编译 darwin/linux/windows × amd64/arm64，产出：
 
-```
+```text
 xylem_darwin_arm64.tar.gz
 xylem_darwin_amd64.tar.gz
 xylem_linux_arm64.tar.gz
@@ -201,12 +201,11 @@ GitHub 上的制品由 tag 的 release workflow 生成：传错后 `gh run rerun
 ```
 
 锚点由标题生成：小写、去标点（方括号、点）、空格转连字符。三段版本的锚点就是
-`260---<日期>`（两个点变两个连字符）。不确定时先核对：
+`260---<日期>`（两个点各变成一个连字符）。不确定时先核对：
 
 ```bash
 curl -sL https://github.com/eomecon/xylem/blob/vX.Y.Z/CHANGELOG.md | grep 'id="user-content-'
 ```
-
 
 ## 验证发布
 

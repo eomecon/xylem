@@ -74,9 +74,9 @@ make stable-docker-down    # 停止服务
 docker compose down -v   # 停止并删除数据卷
 ```
 
-**4. TUI 连远程网关**
+## TUI 连远程网关
 
-网关跑在容器里（或远程机器），TUI 默认连 `127.0.0.1:10178` 连不上。两种方式：
+网关跑在容器里（或远程机器）时，TUI 默认连 `127.0.0.1:10178` 连不上。两种方式：
 
 ```bash
 # 方式 A：显式指定
@@ -163,7 +163,7 @@ curl -fsS http://127.0.0.1:10178/health
 
 ## 认证规则
 
-```
+```text
 XYLEM_SURREAL_USER / XYLEM_SURREAL_PASS（环境变量）
         ↓ 都没有
 匿名连接（无认证实例合法）

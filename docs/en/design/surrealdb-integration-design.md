@@ -14,7 +14,7 @@ complete, and the merge logic is yours to write.
 **Switch to WAL-first: the file stays the only source of truth, and SurrealDB is a queryable
 projection of it.**
 
-```
+```text
 Write path (unchanged)                    Projection path (new)
 RecordRequest                             pump goroutine
    ↓                                         ↓
@@ -58,7 +58,7 @@ memory cannot compute"**, and never enters the hot path.
 
 ## Package layout
 
-```
+```text
 internal/store/
 ├── store.go        # Sink interface, Config, Open()
 ├── wal.go          # watermark read/write + pump loop + graceful shutdown
@@ -104,7 +104,7 @@ Cooldown differs from stats: it is **small and whole** state (`cooldown.json` ho
 dozen entries today, and every `saveCooldowns` rewrites the whole file). So there is no incremental
 log; reconciliation is full:
 
-```
+```text
 after saveCooldowns() writes the file
    → mark dirty
    → the pump's next round sees dirty
@@ -128,7 +128,7 @@ means remote writes to the database.
 
 Make it structured parameters:
 
-```
+```text
 GET /api/stats/history
   ?from=2026-12-09T00:00:00Z
   &to=2026-12-09T12:00:00Z
@@ -149,7 +149,7 @@ is written with the existing `fsx.WriteFileAtomic`, so a crash never leaves half
 
 **Pump loop**:
 
-```
+```text
 every 1s, or every 200 accumulated entries (whichever comes first):
   1. read new lines from the file starting at the watermark
   2. parse them into []RequestLog, skipping bad lines (reuse the existing loadStats tolerance logic)
@@ -175,7 +175,7 @@ the table above.
 
 ## Startup sequence
 
-```
+```text
 main
  → core.CurrentRegistry()           // unchanged, get the gateway running first
  → store.Open(cfg.Storage.SurrealDB)
@@ -308,7 +308,7 @@ syntax which does not exist, and writing it errors out at startup when the table
 
 **Implementation: the sweep runs in the pump goroutine**, on a second ticker:
 
-```
+```text
 every hour (or the configured sweep_interval_ms):
   DELETE stats WHERE time < time::now() - 14d
 ```
@@ -418,7 +418,7 @@ degrades and the ledger keeps writing to the file.
 
 ### Authentication precedence
 
-```
+```text
 XYLEM_SURREAL_USER / XYLEM_SURREAL_PASS (environment variables)
         ↓ neither set
 anonymous connection (a legal mode when SurrealDB runs with auth disabled)

@@ -36,7 +36,7 @@ Hard rules:
 
 All text lives in `docs/kb/` inside the repository. The KB only builds and distributes an index; it **never writes back, and content that exists only in the KB is not allowed**.
 
-```
+```text
 docs/kb/
   norms/      NORM-001-*.md  NORM-002-*.md
   adr/        ADR-001-*.md
@@ -68,7 +68,7 @@ enforced_by: lint:revive/xxx    # optional, see section 5
 
 ## 4. Tool interface (MCP)
 
-```
+```text
 kb.norms(project)                 -> full text of every active norm in that scope (trimmed to budget)
 kb.search(q, scope, type?, k=5)   -> ADR/lesson entries: id, title, snippet, source path
 kb.get(id)                        -> full text of a single entry (for following citations)

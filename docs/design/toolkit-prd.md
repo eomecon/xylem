@@ -8,7 +8,7 @@
 
 ### 场景 1：Codex CLI 用户
 
-```
+```text
 $ codex exec "review 这个 PR"
 
 [网关内部]
@@ -23,7 +23,7 @@ $ codex exec "review 这个 PR"
 
 ### 场景 2：工作模型全冷却
 
-```
+```text
 $ codex exec "review 这个 PR"
 
 [网关内部]
@@ -39,7 +39,7 @@ $ codex exec "review 这个 PR"
 
 ### 场景 3：新 agent 接入
 
-```
+```text
 任何支持 SKILL.md 的 agent（Claude Code、Cursor、Windsurf...）
 → 配置 gateway URL
 → 启动时拉取工具包清单
@@ -52,7 +52,7 @@ $ codex exec "review 这个 PR"
 
 独立仓库 `xylem-toolkit`，结构：
 
-```
+```text
 toolkit/
 ├── router/
 │   └── SKILL.md          # 意图路由技能（常驻）
@@ -77,7 +77,7 @@ toolkit/
 
 **F2.1 工具包清单**
 
-```
+```text
 GET /api/toolkit
 → {
     "version": "1.0.0",
@@ -92,14 +92,14 @@ GET /api/toolkit
 
 **F2.2 技能内容**
 
-```
-GET /api/toolkit/:name
+```text
+GET /api/toolkit/{name}
 → SKILL.md 完整内容（含 frontmatter）
 ```
 
 **F2.3 语义路由**
 
-```
+```text
 POST /api/route
 {"input": "review 这个 PR", "context": {"repo": "xylem-gateway"}}
 → {
@@ -237,7 +237,7 @@ auto_load = true  # 启动时拉取清单
 
 | 依赖 | 状态 | 备注 |
 |------|------|------|
-| xylem-gateway 冷却机制 | ✅ 已有 | v2.3.0+ |
+| xylem-gateway 冷却机制 | ✅ 已有 | v2.4.0+ |
 | SKILL.md 格式标准 | ✅ 已有 | Hermes / Claude Code 通用 |
 | 工具包仓库 | 待定 | 需要创建 `xylem-toolkit` 仓库 |
 | agent 侧插件 | 待定 | Codex / Claude Code 需要支持从 URL 拉取技能 |

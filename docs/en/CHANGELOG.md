@@ -166,7 +166,7 @@ bumps, CI, docs and refactors wait for the next version). See `docs/dev/release.
 - **Deterministic scoring for `/api/route`**: no more full-catalog response for every input.
   Skills are scored by trigger(3.0) / name(2.0) / domain(1.5) / action(1.5) / tag(1.0) /
   long description words(0.5); hits return score-descending, a total miss falls back to the
-  full catalog. Each candidate carries `score` and `reason` (e.g. `trigger:调试`) so ranking
+  full catalog. Each candidate carries `score` and `reason` (e.g. `trigger:<keyword>`) so ranking
   is auditable. `top_n` in the request body caps the list; ties break on skill name so the
   candidate order never drifts for the same input. ASCII keywords match whole words only
   (`fix` does not hit `fixture`), CJK falls back to substring. Measured on 12 typical inputs:

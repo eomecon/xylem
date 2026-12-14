@@ -14,7 +14,7 @@ If you'd rather write it by hand, the config file lives at `~/.xylem/config.json
 
 ## Example
 
-See [`config/example.json`](../../config/example.json):
+See [`config/example.json`](../../../config/example.json):
 
 ```json
 {
@@ -207,7 +207,7 @@ it in are in [SurrealDB integration](surrealdb.md).
 | `retention_days` | History retention in days, `14` by default; expired rows are cleared by a scheduled `DELETE` (not native TTL) |
 | `sweep_interval_ms` | Sweep interval, `3600000` (1 hour) by default |
 
-**An unavailable database degrades; it does not take the gateway down:**
+**An unavailable database degrades; it does not take the gateway down**:
 
 - Enabled by default (or explicitly `true`) but the database **cannot be reached** (address unreachable, instance
   not started): startup logs one warning, the gateway falls back to the file ledger and keeps serving; the
