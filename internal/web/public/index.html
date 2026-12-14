@@ -1,18 +1,16 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-type="software" data-radius="soft" data-buttons="solid">
+<html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="google" content="notranslate">
-<meta name="page-type" content="software">
-<meta name="site-kind" content="software">
 <title>Xylem Gateway — 把多个模型厂商统一到一个本地端点</title>
 <meta name="description" content="一个本地端点，同时讲 OpenAI 和 Anthropic 协议。把 Claude Code、Codex CLI、OpenCode 指向它，网关按意图实时选厂商与模型，失败自动改道。">
 <link rel="icon" type="image/svg+xml" href="/ui/favicon.svg">
 <link rel="icon" type="image/png" sizes="512x512" href="/ui/icon-512.png">
 <link rel="apple-touch-icon" href="/ui/apple-touch-icon.png">
+<link rel="stylesheet" href="/ui/tokens.css">
 <link rel="stylesheet" href="/ui/style.css">
-<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
 </head>
 <body>
 <header class="nav topnav">
@@ -28,7 +26,7 @@
       <a href="#stats">统计</a>
     </nav>
     <div class="topnav__right">
-      <a class="gh-link" href="https://github.com/eomecon/xylem" target="_blank" rel="noopener" aria-label="GitHub 仓库">
+      <a class="gh-link" href="https://github.com/eomecon/xylem" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="GitHub 仓库">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" width="18" height="18"><path d="M12 .5C5.7.5.5 5.7.5 12a11.5 11.5 0 0 0 7.9 10.9c.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.1.1 1.7 1.2 1.7 1.2 1 1.7 2.6 1.2 3.2.9.1-.7.4-1.2.7-1.5-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.3 1.2a11.4 11.4 0 0 1 6 0C17.3 4.6 18.3 4.9 18.3 4.9c.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A11.5 11.5 0 0 0 23.5 12C23.5 5.7 18.3.5 12 .5Z"/></svg>
       </a>
       <a class="btn btn--primary btn--sm" href="/ui/console/">打开控制台</a>
@@ -38,7 +36,7 @@
 
 <main id="top">
   <!-- HERO -->
-  <section class="hero" aria-labelledby="heroTitle" data-enter>
+  <section class="hero" aria-labelledby="heroTitle">
     <div class="wrap hero__inner">
       <div class="hero-text">
         <div class="hero-text__content">
@@ -50,9 +48,10 @@
           </div>
           <div class="hero-install">
             <span class="hero-install__label">一键安装</span>
-            <code class="hero-install__cmd">curl -fsSL https://raw.githubusercontent.com/eomecon/xylem/main/scripts/install.sh | sh</code>
+            <code class="hero-install__cmd" id="installCmd">curl -fsSL https://raw.githubusercontent.com/eomecon/xylem/main/scripts/install.sh | sh</code>
+            <button class="copy-btn" type="button" id="copyInstall" aria-label="复制安装命令" title="复制安装命令">复制</button>
           </div>
-          <p class="hero-install__hint">固定版本 <code>| sh -s -- v2.7.0</code>　·　自定义目录 <code>XYLEM_INSTALL_DIR=$HOME/bin sh</code>　·　Windows 用 <code>install.ps1</code></p>
+          <p class="hero-install__hint">固定版本 <code>| sh -s -- vX.Y.Z</code>　·　自定义目录 <code>XYLEM_INSTALL_DIR=$HOME/bin sh</code>　·　Windows 用 <code>install.ps1</code></p>
         </div>
         <div class="hero__visual">
         <svg viewBox="0 0 480 300" fill="none" xmlns="http://www.w3.org/2000/svg" class="hero-diagram">
@@ -315,5 +314,37 @@
     </div>
   </div>
 </footer>
+<script>
+// Copy-to-clipboard for the install command. The label doubles as the feedback
+// ("复制" → "已复制"), so the button needs no toast and works without the console.
+(function () {
+  var btn = document.getElementById("copyInstall");
+  var cmd = document.getElementById("installCmd");
+  if (!btn || !cmd) return;
+  btn.addEventListener("click", function () {
+    var text = cmd.textContent.trim();
+    var done = function () {
+      btn.textContent = "已复制";
+      btn.classList.add("copied");
+      setTimeout(function () { btn.textContent = "复制"; btn.classList.remove("copied"); }, 1600);
+    };
+    var fail = function () {
+      // Select the command so the reader can copy it by hand.
+      var r = document.createRange(); r.selectNodeContents(cmd);
+      var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(done, fail);
+    } else {
+      var ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      var ok = false; try { ok = document.execCommand("copy"); } catch (e) {}
+      document.body.removeChild(ta);
+      ok ? done() : fail();
+    }
+  });
+})();
+</script>
 </body>
 </html>
