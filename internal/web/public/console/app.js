@@ -49,7 +49,6 @@ const EN = {
   "下移": "move down",
   "拖动调整次序": "drag to reorder",
   "刷新": "Refresh",
-  "概览": "Overview",
   "按客户端分布": "By client",
   "按模型分布": "By model",
   "模型健康度": "Model health",
@@ -265,7 +264,6 @@ const EN = {
   "GitHub 仓库": "GitHub repository",
   "关闭": "Close",
   "哪些上游可以调用，按什么顺序尝试": "Which upstreams can be called, and in what order",
-  "每个请求打到了谁，花了多少": "Where each request went and what it cost",
   "把 Claude Code、Codex 这些客户端指向网关": "Point Claude Code, Codex and other clients at the gateway",
   "Agent 能用的技能包。不联网也能导入。": "Skill packs agents can use. Import works offline.",
 
@@ -1356,11 +1354,12 @@ function syncChips(host, keys, html, cls) {
     return;
   }
   host.dataset.empty = "0";
+  for (const el of Array.from(host.children)) {
+    if (el.dataset.key === undefined) el.remove();
+  }
   const existing = new Map();
   for (const el of Array.from(host.children)) {
-    const key = el.dataset.key;
-    if (key === undefined) continue; // the "no requests" placeholder
-    existing.set(key, el);
+    existing.set(el.dataset.key, el);
   }
   let cursor = host.firstElementChild;
   keys.forEach(k => {
@@ -1494,10 +1493,10 @@ function renderStats(s) {
     return;
   }
   const table = ensureTable(recentHost,
-    '<tr><th style="width:140px;">时间</th><th style="width:110px;">客户端</th><th style="width:80px;">入口</th>' +
-    '<th style="width:80px;">意图</th><th style="width:16%;">请求模型</th>' +
-    '<th style="width:24%;">实际路由</th><th style="width:70px;">状态</th>' +
-    '<th class="num" style="width:80px;">延迟</th><th class="num" style="width:90px;">tokens</th></tr>');
+    '<tr><th class="col-time">时间</th><th class="col-client">客户端</th><th class="col-source">入口</th>' +
+    '<th class="col-intent">意图</th><th class="col-model">请求模型</th>' +
+    '<th class="col-route">实际路由</th><th class="col-status">状态</th>' +
+    '<th class="num col-lat">延迟</th><th class="num col-tokens">tokens</th></tr>');
   const seenKeys = new Map();
   const keyOf = r => {
     const base = [r.time, r.client, r.source, r.requested, r.provider, r.model, r.status].join("|");
@@ -1508,16 +1507,23 @@ function renderStats(s) {
   syncRows(table.querySelector("tbody"), recent, keyOf, r => {
     const [cls, label] = STAT_BADGE[r.status] || ["err", r.status];
     const route = r.provider ? `${escapeHtml(r.provider)}<span class="muted"> / </span>${escapeHtml(r.model)}` : '<span class="muted">未路由</span>';
-    const err = r.error ? `<div class="err-cell" title="${escapeHtml(r.error)}">${escapeHtml(r.error)}</div>` : "";
-    return `<td class="muted mono">${escapeHtml(r.time)}</td>` +
-      `<td class="muted ua-cell" title="${escapeHtml(r.client || "")}">${escapeHtml(r.client || "unknown")}</td>` +
-      `<td class="muted">${escapeHtml(r.source || "-")}</td>` +
-      `<td class="muted mono">${escapeHtml(r.intent || "–")}</td>` +
-      `<td class="mono">${escapeHtml(r.requested || "-")}</td>` +
-      `<td class="mono" title="${escapeHtml(scoreDetail(r.score))}">${route}${err}${r.score ? `<span class="muted"> · ${Number(r.score.score).toFixed(2)}</span>` : ""}</td>` +
-      `<td><span class="badge ${cls}">${label}</span></td>` +
-      `<td class="num">${r.latency_ms ? r.latency_ms + " ms" : "–"}</td>` +
-      `<td class="num muted">${(r.tokens_in || 0) + (r.tokens_out || 0) || "–"}</td>`;
+    // Error text stays on the cell title. The cell itself is only the route result.
+    const hover = [];
+    if (r.provider) hover.push(r.provider + " / " + (r.model || ""));
+    else hover.push(LANG === "zh" ? "未路由" : "not routed");
+    if (r.error) hover.push(r.error);
+    const detail = scoreDetail(r.score);
+    if (detail) hover.push(detail);
+    const score = r.score ? `<span class="muted"> · ${Number(r.score.score).toFixed(2)}</span>` : "";
+    return `<td class="muted mono col-time">${escapeHtml(r.time)}</td>` +
+      `<td class="muted ua-cell col-client" title="${escapeHtml(r.client || "")}">${escapeHtml(r.client || "unknown")}</td>` +
+      `<td class="muted col-source">${escapeHtml(r.source || "-")}</td>` +
+      `<td class="muted mono col-intent">${escapeHtml(r.intent || "–")}</td>` +
+      `<td class="mono col-model" title="${escapeHtml(r.requested || "")}">${escapeHtml(r.requested || "-")}</td>` +
+      `<td class="mono col-route" title="${escapeHtml(hover.join("\n"))}">${route}${score}</td>` +
+      `<td class="col-status"><span class="badge ${cls}">${label}</span></td>` +
+      `<td class="num col-lat">${r.latency_ms ? r.latency_ms + " ms" : "–"}</td>` +
+      `<td class="num muted col-tokens">${(r.tokens_in || 0) + (r.tokens_out || 0) || "–"}</td>`;
   });
 }
 
@@ -1540,14 +1546,26 @@ function reasonLabel(code) {
   return LANG === "zh" ? e[0] : e[1];
 }
 
+function fallbackHasData(fb) {
+  if (!fb) return false;
+  if ((fb.requests || 0) > 0) return true;
+  if (fb.reasons && fb.reasons.length) return true;
+  if (fb.recent && fb.recent.length) return true;
+  if (fb.budget && fb.budget.length) return true;
+  return false;
+}
+
 function renderFallback(fb) {
+  const section = $("statsFallback");
   const grid = $("fallbackGrid"), box = $("statFallback");
   if (!grid) return;
-  if (!fb) {
+  if (!fallbackHasData(fb)) {
     grid.innerHTML = "";
-    if (box) box.innerHTML = '<span class="muted">' + escapeHtml(tr("网关未提供改道统计")) + "</span>";
+    if (box) box.innerHTML = "";
+    if (section) section.hidden = true;
     return;
   }
+  if (section) section.hidden = false;
   const requests = fb.requests || 0;
   const maxReroutes = fb.max_reroutes === undefined ? "–" : fb.max_reroutes;
   grid.innerHTML = `
@@ -1556,14 +1574,17 @@ function renderFallback(fb) {
     <div class="stat-card has-tip" data-tip="${tr("返回最后一个上游的原始错误")}"><div class="stat-label">${tr("全部失败")}</div><div class="stat-value" style="color:${fb.failed ? "#ff8b8e" : "var(--text-1)"};">${fb.failed || 0}</div></div>
     <div class="stat-card has-tip" data-tip="${tr("每次请求最多改道次数")}"><div class="stat-label">${tr("改道上限")}</div><div class="stat-value">${maxReroutes}</div></div>`;
 
+  const title = section ? section.querySelector(".card-title") : null;
   if (!box) return;
   const reasons = fb.reasons && fb.reasons.length ? fb.reasons : [];
   const recent = fb.recent || [];
   const budget = fb.budget || [];
-  if (!requests && !budget.length) {
-    box.innerHTML = '<span class="muted">' + escapeHtml(tr("还没有需要改道的请求")) + "</span>";
+  if (!reasons.length && !recent.length && !budget.length) {
+    box.innerHTML = "";
+    if (title) title.hidden = true;
     return;
   }
+  if (title) title.hidden = false;
 
   let html = "";
   if (reasons.length) {
@@ -1605,13 +1626,13 @@ function renderFallback(fb) {
           ? `<span class="badge err">${tr("已超（估算）")}</span>`
           : `<span class="badge ok">${tr("有余量")}</span>`}</td></tr>`).join("")}</tbody></table>`;
   }
-  box.innerHTML = html || '<span class="muted">' + escapeHtml(tr("还没有需要改道的请求")) + "</span>";
+  box.innerHTML = html;
 }
 
 const VIEWS = {
-  providers: ["厂商与模型", "管理已接入的 AI 厂商与模型，调整路由顺序"],
-  stats: ["请求统计", "每个请求打到了谁，花了多少"],
-  settings: ["设置", "平台鉴权密钥、工具包"],
+  providers: "厂商与模型",
+  stats: "请求统计",
+  settings: "设置",
 };
 
 let currentView = "providers";
@@ -1633,9 +1654,7 @@ function showView(v) {
     viewEl.classList.add("active");
   }
   const pt = $("pageTitle");
-  const pc = $("pageCrumb");
-  if (pt && VIEWS[v]) pt.textContent = tr(VIEWS[v][0]);
-  if (pc && VIEWS[v]) pc.textContent = tr(VIEWS[v][1]);
+  if (pt && VIEWS[v]) pt.textContent = tr(VIEWS[v]);
   if (v === "stats") loadStats();
   if (v === "settings") { loadToolkit(); renderAgentView(); }
 }
