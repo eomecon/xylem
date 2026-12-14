@@ -54,12 +54,12 @@ Claude Code 也只会按默认窗口算。`xylem setup --agent claude` 会自动
 
 网关对未知模型名按 `auto` 处理，所以别名可以随便写。
 
-**请求 401**：客户端没带平台 key。检查 `Authorization: Bearer <key>` 或 `X-Api-Key`，
-key 取自 `~/.xylem/config.json` 的 `api_key`。
+**请求 401**：客户端没带设备 token。检查 `Authorization: Bearer <token>` 或 `X-Api-Key`，
+token 来自 `xylem login`（`~/.xylem/credentials.json`）；本机 / 私网地址默认放行。
 
 ## 其它
 
-**统计页数字不增长**：确认请求打到的是当前进程的端口；统计只在内存，重启清零。
+**统计页数字不增长**：确认请求打到的是当前进程的端口；统计追加到 `~/.xylem/stats.jsonl`，重启后从该文件恢复。
 
 **Release 装到旧版本**：`releases/latest` 有新版本 CDN 延迟，用 `XYLEM_VERSION=vX.Y.Z` 指定。
 

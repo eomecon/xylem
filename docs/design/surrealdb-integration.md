@@ -8,7 +8,7 @@
 
 ### 场景 1：运维查询错误率
 
-```
+```text
 $ curl http://localhost:10178/api/stats/query \
   -d '{"sql": "SELECT model, count() AS errors FROM stats WHERE error IS NOT NONE AND time > time::now() - 1h GROUP BY model"}'
 
@@ -24,7 +24,7 @@ $ curl http://localhost:10178/api/stats/query \
 
 ### 场景 2：控制台实时刷新
 
-```
+```text
 [控制台前端]
 1. 建立 WebSocket 连接到 /api/stats/live
 2. 订阅 stats 表的变更
@@ -35,7 +35,7 @@ $ curl http://localhost:10178/api/stats/query \
 
 ### 场景 3：多实例共享配置
 
-```
+```text
 [实例 A] 修改配置：添加新 provider
 [实例 B] 通过 live query 收到变更通知，自动重载配置
 ```
@@ -44,7 +44,7 @@ $ curl http://localhost:10178/api/stats/query \
 
 ### 场景 4：知识库集成（未来）
 
-```
+```text
 [用户] 查询 "如何配置 Anthropic provider"
 [网关]
 1. 从 SurrealDB 的 knowledge 表检索相关文档（向量 + BM25）
@@ -84,7 +84,7 @@ DEFINE INDEX idx_status ON stats FIELDS status;
 
 **API**：
 
-```
+```text
 GET /api/stats
 → 返回最近 200 条请求（兼容现有接口）
 
@@ -122,7 +122,7 @@ DEFINE INDEX idx_model ON cooldown FIELDS model UNIQUE;
 
 **API**：
 
-```
+```text
 GET /api/cooldown
 → 返回所有冷却中的模型
 
@@ -158,7 +158,7 @@ DEFINE INDEX idx_key ON config FIELDS key UNIQUE;
 
 **API**：
 
-```
+```text
 GET /api/config
 → 返回完整配置
 
@@ -200,7 +200,7 @@ GET /api/config/live
 
 **CLI 命令**：
 
-```
+```bash
 xylem migrate stats --from stats.jsonl --to surrealdb://localhost:8000
 xylem migrate cooldown --from cooldown.json --to surrealdb://localhost:8000
 xylem migrate config --from config.json --to surrealdb://localhost:8000

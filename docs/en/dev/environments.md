@@ -26,9 +26,9 @@ One table to remember it all:
 
 Builds, then runs locally; changing `*.go` rebuilds and restarts the process. Data goes to `~/.xylem-verify`, fully isolated from stable.
 
-```sh
+```bash
 make dev
-# dev: http://localhost:10179  data=/data/home/kube/.xylem-verify  (watching *.go — Ctrl-C to stop)
+# dev: http://localhost:10179  data=~/.xylem-verify  (watching *.go — Ctrl-C to stop)
 ```
 
 - Open `http://localhost:10179/ui/` (landing page) / `http://localhost:10179/ui/console/` (console)
@@ -39,14 +39,14 @@ make dev
 
 Builds the `xylem-gateway:dev` image and starts the verify stack (port `10179` / surreal `20203`, its own compose project `xylem-verify`).
 
-```sh
+```bash
 make dev-docker
 # VERIFY gateway   http://localhost:10179   (image xylem-gateway:dev)
 ```
 
 Companions:
 
-```sh
+```bash
 make dev-logs            # follow the verify stack logs
 make dev-shell           # enter the verify stack container
 make dev-docker-down     # stop it (volumes kept)
@@ -63,14 +63,14 @@ make dev-docker-down     # stop it (volumes kept)
 Builds the `xylem-gateway:stable` image and starts the stable stack (port `10178` / surreal `20202`).
 The project name is fixed at `xylem-gateway`, the same one the stable containers started from the main worktree use — running from a worktree will not start a new stack and collide on ports.
 
-```sh
+```bash
 make stable-docker
 # PROD gateway   http://localhost:10178   (image xylem-gateway:stable)
 ```
 
 Companions:
 
-```sh
+```bash
 make stable-logs         # follow the stable logs
 make stable-shell        # enter the stable container
 make stable-restart      # restart the process only, no image rebuild
@@ -82,7 +82,7 @@ make stable-docker-down  # stop it (volumes kept)
 Runs the local binary against stable data `~/.xylem` on port `10178`. Because `10178` is usually held by the stable container,
 it checks the port first: if it is taken, it tells you to run `make stable-docker-down` first.
 
-```sh
+```bash
 make stable
 ```
 
@@ -100,7 +100,7 @@ make stable
 
 ## Common tool targets (unrelated to running)
 
-```sh
+```bash
 make build      # compile ./app -> ./xylem
 make check      # pre-commit gate (genroutes --check + build + vet + test)
 make test       # unit tests

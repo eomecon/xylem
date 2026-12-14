@@ -12,7 +12,7 @@ Xylem 的设计目标：
 
 ## 数据流
 
-```
+```text
                     ┌─────────────────────────────┐
   Claude Code ──────▶  /v1/messages    (Anthropic) │
   Codex CLI   ──────▶  /v1/responses   (Responses) │──▶ 路由器 ──▶ 上游厂商 A
@@ -44,12 +44,12 @@ Xylem 的设计目标：
 
 ## 目录约定
 
-```
+```text
 app/                  入口包：main / commands.go / serve.go（路由表生成到 routes_gen.go，勿手改）
 routes/routes.json    路由唯一清单
 tools/genroutes/      路由生成器（Go 标准库，--check 供 CI）
 internal/             各层实现（标准 Go）
-public/               控制台源码 → 内嵌到 internal/web
+internal/web/public/  控制台源码 → go:embed 打进二进制
 ```
 
 路由用标准库 `http.ServeMux`（Go 1.22 的 `METHOD /path/{param}` 模式），路径参数由

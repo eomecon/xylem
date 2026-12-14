@@ -6,7 +6,7 @@
 
 `xylem` 把这些收成一条命令。无参数打印帮助，子命令负责网关与 Agent 配置：
 
-```
+```text
 xylem serve [--addr :10178]              启动网关（默认 :10178）
 xylem login [--gateway URL]              设备码登录：浏览器确认后 token 存到 ~/.xylem/credentials.json
 xylem agent init [--gateway URL] [--model M] [--force] [--timeout 5m] [--no-browser]
@@ -94,7 +94,7 @@ created_at: 2026-12-10T00:10:30Z
 
 | Agent | 文件 | 写入内容 |
 |---|---|---|
-| Claude Code | `~/.claude/settings.json` | `ANTHROPIC_BASE_URL`、`ANTHROPIC_MODEL`、`modelOverrides`、`CLAUDE_CODE_MAX_CONTEXT_TOKENS` |
+| Claude Code | `~/.claude/settings.json` | `ANTHROPIC_BASE_URL`、`ANTHROPIC_MODEL`、`CLAUDE_CODE_MAX_CONTEXT_TOKENS` |
 | Codex CLI | `~/.codex/config.toml` | `model_provider`、`model`、`[model_providers.xylem]` |
 | OpenCode | `~/.config/opencode/opencode.json(c)` | `model = xylem/<模型>`、`providers.xylem`（package / baseURL / models） |
 | omp | `~/.omp/agent/models.yml` + `config.yml` | `providers.xylem`（api / baseUrl / models）、`modelRoles.default = xylem/<模型>` |
@@ -109,7 +109,7 @@ created_at: 2026-12-10T00:10:30Z
 上游按厂商/中转站分别列了同一模型的限制，同步时每个模型取一条权威值——有厂商自己的条目就用厂商的，
 否则取多数中转站一致的值（单个异常值不会带偏）。仓库里不再存这张表：
 
-```
+```bash
 xylem models                    # 列出本地表（空则自动拉一次）
 xylem models sync               # 从 models.dev 拉取 → ~/.xylem/models.json
 xylem models sync --from URL    # 指定其他来源（自建分发 / 固定快照）
@@ -129,7 +129,7 @@ xylem models sync --from URL    # 指定其他来源（自建分发 / 固定快�
 `xylem agents` 会同时比较本机版本与上游最新版本（Claude Code / Codex 查 npm registry，
 OpenCode / omp 查 GitHub Releases）：
 
-```
+```text
 claude   Claude Code  ✓ 2.1.337
 opencode OpenCode     ↑ 可更新 → 2.4.5
 ```

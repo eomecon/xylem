@@ -11,7 +11,7 @@ PRD 写的是「把存储从 JSON 文件迁到 SurrealDB，DB 不可用时降级
 
 **改成 WAL-first：文件永远是唯一真相源，SurrealDB 是它的可查询投影。**
 
-```
+```text
 写路径（不变）                     投影路径（新增）
 RecordRequest                       pump goroutine
    ↓                                   ↓
@@ -49,7 +49,7 @@ stats.jsonl（不变）    ←── 水位 ──→   watermark 文件
 
 ## 三、包结构
 
-```
+```text
 internal/store/
 ├── store.go        # Sink 接口、Config、Open()
 ├── wal.go          # 水位读写 + pump 循环 + 优雅退出
@@ -92,7 +92,7 @@ type Sink interface {
 冷却跟 stats 不一样：它是**小而整**的状态（`cooldown.json` 现在最多几十条，每次
 `saveCooldowns` 都是整份重写）。所以不做增量日志，做全量对账：
 
-```
+```text
 saveCooldowns() 成功写文件后
    → 标记 dirty
    → pump 下一轮读到 dirty
@@ -111,7 +111,7 @@ PRD 里我写了 `/api/stats/query` 接任意 SurrealQL。**这里改掉**：那
 
 改成结构化参数：
 
-```
+```text
 GET /api/stats/history
   ?from=2026-12-09T00:00:00Z
   &to=2026-12-09T12:00:00Z
@@ -131,7 +131,7 @@ GET /api/stats/history
 
 **pump 循环**：
 
-```
+```text
 每 1s 或每积攒 200 条（先到者）：
   1. 读文件从 watermark 起的新行
   2. 解析成 []RequestLog，跳过坏行（现有 loadStats 的容错逻辑复用）
@@ -156,7 +156,7 @@ GET /api/stats/history
 
 ## 八、启动流程
 
-```
+```text
 main
  → core.CurrentRegistry()           // 不变，先保证网关能跑
  → store.Open(cfg.Storage.SurrealDB)
@@ -284,7 +284,7 @@ the storage engine handle cleanup"）仍是 open 的 feature request，`DEFINE T
 
 **实现方式：清扫跑在 pump 那个 goroutine 里**，第二个 ticker：
 
-```
+```text
 每小时（或配置的 sweep_interval_ms）：
   DELETE stats WHERE time < time::now() - 14d
 ```
@@ -386,7 +386,7 @@ xylem serve
 
 ### 认证优先级
 
-```
+```text
 XYLEM_SURREAL_USER / XYLEM_SURREAL_PASS（环境变量）
         ↓ 都没有
 匿名连接（SurrealDB 未启用认证时的合法用法）

@@ -23,7 +23,7 @@ knowledge base (`NS=ops DB=kb`) — each instance keeps its own port and they do
 
 ## A. Start with docker-compose (recommended)
 
-**One command:**
+**One command**:
 
 ```bash
 git clone https://github.com/eomecon/xylem.git   # or the same path on gitcode.com / gitee.com
@@ -76,7 +76,7 @@ make stable-docker-down    # stop the services
 docker compose down -v   # stop and delete the data volumes
 ```
 
-**4. Point the TUI at a remote gateway**
+## Pointing the TUI at a remote gateway
 
 With the gateway in a container (or on a remote machine), the TUI's default `127.0.0.1:10178` does not connect.
 Two ways:
@@ -168,7 +168,7 @@ Environment variables (never in the config file, see "Authentication" below):
 
 ## Authentication rules
 
-```
+```text
 XYLEM_SURREAL_USER / XYLEM_SURREAL_PASS (environment variables)
         ↓ neither is set
 anonymous connection (valid for an unauthenticated instance)

@@ -67,7 +67,7 @@ xylem status                           # gateway status / models / current agent
 ```
 
 Write targets: Claude Code → `~/.claude/settings.json`; Codex CLI → `~/.codex/config.toml`.
-Both are backed up to `*.bak-<timestamp>` first. Building from source: [docs/dev/development.md](https://eomecon.com/en/docs/xylem/dev-development) (Chinese).
+Both are backed up to `*.bak-<timestamp>` first. Building from source: [docs/dev/development.md](https://eomecon.com/en/docs/xylem/dev-development).
 
 **(Optional) Docker one-command startup**
 
@@ -81,13 +81,11 @@ make stable-docker
 
 `make stable-docker` auto-creates `.env`, builds the `xylem-gateway:stable` image and starts containers.
 Gateway listens on `:10178`, SurrealDB on `:20202`. For local coding without touching production data, use
-`make dev` (local binary, `:10179`, data in `~/.xylem-verify`). See [SurrealDB startup guide](https://eomecon.com/en/docs/xylem/guide-surrealdb) (Chinese).
+`make dev` (local binary, `:10179`, data in `~/.xylem-verify`). See [SurrealDB startup guide](https://eomecon.com/en/docs/xylem/guide-surrealdb).
 
 ## Documentation
 
-Docs are currently written in Chinese.
-
-The documents below are written in Chinese for now — English translations are in progress.
+Every page below ships in English and Chinese, with a language switch at the site.
 
 | Document | Contents |
 |---|---|
@@ -101,11 +99,13 @@ The documents below are written in Chinese for now — English translations are 
 | [Troubleshooting](https://eomecon.com/en/docs/xylem/guide-troubleshooting) | Common issues and known pitfalls |
 | [SurrealDB](https://eomecon.com/en/docs/xylem/guide-surrealdb) | Docker Compose / local startup, config fields, auth, troubleshooting |
 
+Agents and the files `xylem tui` / `xylem setup` write (`claude`, `codex`, `opencode`, `omp`, `hermes`): see the [CLI guide](https://eomecon.com/en/docs/xylem/guide-cli).
+
 ## Security boundary
 
-- Only the three inference entrypoints verify a key (`Authorization: Bearer` or `X-Api-Key`)
+- Only the three inference entrypoints require auth (a device token via `xylem login`, or `Authorization: Bearer` / `X-Api-Key`); loopback and private networks are trusted by default
 - `/api/*`, `/ui/`, `/v1/models`, `/install`, `/download/xylem` are currently unauthenticated — **do not expose the gateway to the public internet**
-- Stats live in memory (last 200 entries) and reset on restart
+- Stats append to `~/.xylem/stats.jsonl`; counters survive a restart and the file is trimmed past 5000 lines
 
 ## Contributing
 
@@ -118,7 +118,11 @@ toolchain (`app/routes_gen.go` is produced by `go run ./tools/genroutes` from `r
 
 Pushing a `v*` tag triggers Actions, cross-compiling darwin/linux/windows × amd64/arm64 into
 `xylem_<os>_<arch>.tar.gz` plus `checksums.txt`. Full flow: [docs/release.md](https://eomecon.com/en/docs/xylem/dev-release);
-changes: [CHANGELOG.en.md](CHANGELOG.md).
+changes: [CHANGELOG.md](docs/en/CHANGELOG.md).
+
+## AI Assistance Notice
+
+This project is developed with AI assistance (code, documentation, tests). Please verify and validate on your own when using it. AI-generated content may contain errors or be incomplete.
 
 ## License
 

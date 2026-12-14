@@ -8,7 +8,7 @@ Keep a standalone toolkit repository (skills + MCP) on the gateway, route intent
 
 ### Scenario 1: Codex CLI user
 
-```
+```text
 $ codex exec "review this PR"
 
 [inside the gateway]
@@ -23,7 +23,7 @@ An ordinary review result, nothing unusual
 
 ### Scenario 2: every work model is cooling down
 
-```
+```text
 $ codex exec "review this PR"
 
 [inside the gateway]
@@ -39,7 +39,7 @@ $ codex exec "review this PR"
 
 ### Scenario 3: a new agent connects
 
-```
+```text
 Any agent that supports SKILL.md (Claude Code, Cursor, Windsurf...)
 → set the gateway URL
 → pull the toolkit catalog at startup
@@ -52,7 +52,7 @@ Any agent that supports SKILL.md (Claude Code, Cursor, Windsurf...)
 
 A standalone repo, `xylem-toolkit`, laid out like this:
 
-```
+```text
 toolkit/
 ├── router/
 │   └── SKILL.md          # intent routing skill (always resident)
@@ -77,7 +77,7 @@ toolkit/
 
 **F2.1 Toolkit catalog**
 
-```
+```text
 GET /api/toolkit
 → {
     "version": "1.0.0",
@@ -92,14 +92,14 @@ GET /api/toolkit
 
 **F2.2 Skill content**
 
-```
-GET /api/toolkit/:name
+```text
+GET /api/toolkit/{name}
 → the full SKILL.md content (frontmatter included)
 ```
 
 **F2.3 Semantic routing**
 
-```
+```text
 POST /api/route
 {"input": "review this PR", "context": {"repo": "xylem-gateway"}}
 → {
@@ -237,7 +237,7 @@ There is no case where a model in cooldown is skipped and the request drops stra
 
 | Dependency | Status | Note |
 |------|------|------|
-| xylem-gateway cooldown mechanism | ✅ In place | v2.3.0+ |
+| xylem-gateway cooldown mechanism | ✅ In place | v2.4.0+ |
 | SKILL.md format standard | ✅ In place | Shared by Hermes / Claude Code |
 | Toolkit repository | Open | Needs a `xylem-toolkit` repo |
 | Agent-side plugin | Open | Codex / Claude Code must support pulling skills from a URL |

@@ -63,15 +63,15 @@ git push origin main && git push origin vX.Y.Z
 gh release edit vX.Y.Z --notes-file notes.md
 ```
 
-Before releasing, confirm that the entries in the `[Unreleased]` section really all belong in this version —
-accumulated changes you didn't ship (docs-only, CI, test infrastructure and other changes not worth a release
-of their own) should stay in `[Unreleased]` and not go out with this version.
+Before releasing, confirm that the entries in the `[Unreleased]` section really all belong in this version.
+Changes that do not deserve a release of their own (docs-only, CI, test infrastructure) never go into
+`[Unreleased]` in the first place — they accumulate until a version with a feature or fix ships.
 
 ## Artifacts
 
 `.github/workflows/release.yml` cross-compiles darwin/linux/windows × amd64/arm64 and produces:
 
-```
+```text
 xylem_darwin_arm64.tar.gz
 xylem_darwin_amd64.tar.gz
 xylem_linux_arm64.tar.gz
@@ -190,7 +190,7 @@ and picks one by region when none is given). The README, release bodies and the 
 
 ## Release body
 
-The six-section template is in [`.github/RELEASE_NOTES_TEMPLATE.md`](../../.github/RELEASE_NOTES_TEMPLATE.md):
+The six-section template is in [`.github/RELEASE_NOTES_TEMPLATE.md`](../../../.github/RELEASE_NOTES_TEMPLATE.md):
 
 1. Highlights
 2. Added
@@ -199,7 +199,7 @@ The six-section template is in [`.github/RELEASE_NOTES_TEMPLATE.md`](../../.gith
 5. Upgrading
 6. Verification
 
-See [`.github/release.yml`](../../.github/release.yml) for the automatic labeling rules.
+See [`.github/release.yml`](../../../.github/release.yml) for the automatic labeling rules.
 
 The body supports Markdown. For the last line of the change list, link to the frozen CHANGELOG rather than main:
 
@@ -208,13 +208,12 @@ The body supports Markdown. For the last line of the change list, link to the fr
 ```
 
 Anchors are generated from headings: lowercase, punctuation (brackets, dots) removed, spaces turned into
-hyphens. For a three-part version the anchor is `260---<date>` (the two dots become two hyphens). When unsure,
+hyphens. For a three-part version the anchor is `260---<date>` (each dot becomes one hyphen). When unsure,
 check first:
 
 ```bash
 curl -sL https://github.com/eomecon/xylem/blob/vX.Y.Z/CHANGELOG.md | grep 'id="user-content-'
 ```
-
 
 ## Verifying a release
 

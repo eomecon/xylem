@@ -58,13 +58,13 @@ Put the alias straight into `ANTHROPIC_MODEL` (`xylem-auto-1.1`) and give the wi
 
 The gateway treats an unknown model name as `auto`, so the alias can be anything.
 
-**401 responses**: the client sent no platform key. Check `Authorization: Bearer <key>` or `X-Api-Key`; the key
-comes from `api_key` in `~/.xylem/config.json`.
+**401 responses**: the client sent no device token. Check `Authorization: Bearer <token>` or `X-Api-Key`; the token
+comes from `xylem login` (`~/.xylem/credentials.json`); loopback and private-network peers are trusted by default.
 
 ## Other
 
-**Numbers on the stats page stop growing**: confirm requests are hitting the port of the running process; stats
-live in memory only and reset on restart.
+**Numbers on the stats page stop growing**: confirm requests are hitting the port of the running process; stats are
+appended to `~/.xylem/stats.jsonl` and restored from it on restart.
 
 **Release installs an old version**: `releases/latest` has CDN delay for a new version; pin it with
 `XYLEM_VERSION=vX.Y.Z`.

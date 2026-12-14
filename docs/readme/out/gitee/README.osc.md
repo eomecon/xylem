@@ -113,9 +113,9 @@ make stable-docker
 |---|---|---|
 | Claude Code | Anthropic Messages | `~/.claude/settings.json` |
 | Codex CLI | OpenAI Responses | `~/.codex/config.toml` |
-| OpenCode | OpenAI Chat | `~/.config/opencode/config.json` |
-| omp | OpenAI Chat | `~/.omp/config.json` |
-| Hermes Agent | OpenAI Chat | `~/.hermes/config.json` |
+| OpenCode | OpenAI Chat | `~/.config/opencode/opencode.json` |
+| omp | OpenAI Chat | `~/.omp/agent/models.yml` + `config.yml` |
+| Hermes Agent | OpenAI Chat | `~/.hermes/config.yaml` |
 
 ## 和同类比
 
@@ -130,7 +130,7 @@ make stable-docker
 
 ## 文档
 
-按用途分三类，全部索引见 [docs/](docs/README.md)。
+按用途分三类，全部索引见 [docs/README.md](docs/README.md)。
 
 | 分类 | 文档 | 内容 |
 |---|---|---|
@@ -146,7 +146,7 @@ make stable-docker
 
 ## 安全边界
 
-- 只有三个推理入口校验 key（`Authorization: Bearer` 或 `X-Api-Key`）
+- 只有三个推理入口校验身份（`xylem login` 的设备 token，或 `Authorization: Bearer` / `X-Api-Key`）；本机与私网默认信任
 - `/api/*`、`/ui/`、`/v1/models`、`/install`、`/download/xylem` 目前不校验——**不要直接暴露公网**
 - 统计追加到 `~/.xylem/stats.jsonl`（重启保留，超过 5000 行自动截断到最近 2000 行）
 
@@ -164,6 +164,10 @@ make stable-docker
 打 `v*` tag 触发 Actions，交叉编译 darwin/linux/windows × amd64/arm64，产出 `xylem_<os>_<arch>.tar.gz`
 与 `checksums.txt`。完整流程见 [docs/dev/release.md](https://eomecon.com/zh/docs/xylem/dev-release)，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
+## AI 辅助说明
+
+本项目由 AI 辅助开发（代码、文档、测试）。使用时请自行检查与验证，AI 生成内容可能存在错误或不完整。
+
 ## License
 
-MIT License - see [LICENSE](LICENSE) for details.
+MIT 许可证，详见 [LICENSE](LICENSE)。

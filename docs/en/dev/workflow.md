@@ -87,7 +87,7 @@ Do not invent labels — a hand-made label falls into "other changes" in release
 
 ### Issue lifecycle
 
-```
+```text
 open → (claim comment) → in progress → (PR linked) → closed
 ```
 
@@ -100,7 +100,7 @@ open → (claim comment) → in progress → (PR linked) → closed
 
 ### Naming
 
-```
+```text
 <type>/<short-hyphenated-description>
 ```
 
@@ -160,7 +160,7 @@ Why in the feature PR and not in a batch at release time:
 
 - **Reconstructing at release time loses detail.** A few PRs later, numbers such as whether the ladder has 7 tiers or 4, or how many consecutive escalations there were,
   can only be recovered by digging through diffs or copying PR titles. The entry degrades into a restatement of its title.
-- **Writing the version section directly in a feature PR is wrong.** The version number is not decided yet (it comes from the four-part rules in
+- **Writing the version section directly in a feature PR is wrong.** The version number is not decided yet (it comes from the three-part rules in
   `release.md`), so a hard-coded number can disagree with what those rules finally produce.
 - **The `[Unreleased]` section exists for exactly this**: at write time you do not know the version, but you know what changed.
 
@@ -215,8 +215,8 @@ git branch -d <branch>
 Release is a **separate step**, never mixed into feature PRs:
 
 1. All feature PRs merged
-2. The rules in `docs/dev/release.md` decide the version (four parts, top-down, one part per release)
-3. A standalone `chore(release): vX.Y.Z.W` commit
+2. The rules in `docs/dev/release.md` decide the version (three parts, top-down, one part per release)
+3. A standalone `chore(release): vX.Y.Z` commit
 4. Tag it, push the tag, publish the GitHub Release
 5. The release body uses `.github/RELEASE_NOTES_TEMPLATE.md`
 
@@ -224,17 +224,17 @@ Release is a **separate step**, never mixed into feature PRs:
 CHANGELOG entries are written in the feature PR (into `[Unreleased]`, see "CHANGELOG entries travel with the feature PR" above);
 at release time all you do is rename `[Unreleased]` to the version section.
 
-### The four version parts
+### The three version parts
 
 | Part | When it moves |
 |---|---|
-| MAJOR | Incompatible changes |
-| MINOR | A new user-visible capability |
+| MAJOR | Incompatible changes (never during 2.x; strict SemVer starts at 3.0) |
+| MINOR | A new user-visible capability; during 2.x it also carries breaking changes |
 | PATCH | A fix that changes a result |
-| BUILD | None of the above moves (dependency bumps, CI, docs, code cleanup) |
 
-The repository is on `v2.3.0.0` right now. Test infrastructure, CI config and docs land in the BUILD part
-(`v2.3.0.0` → `v2.3.0.1`).
+Dependency bumps, CI, docs and code cleanup never get a release of their own — they wait for the next
+version that carries a feature or a fix. The current version is the latest tag
+(`git tag --sort=-v:refname | head -1`); the full rule is in `release.md`.
 
 ## Execution conventions for the agent
 
@@ -278,7 +278,7 @@ and inline quoting trips over them. Same reason commit messages go through `git 
 
 This machine resolves GitHub URLs to SSH globally:
 
-```
+```text
 url.git@github.com:.insteadOf https://github.com/
 ```
 

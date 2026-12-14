@@ -6,7 +6,7 @@ Every agent has its own config format: toml, json, yaml. Switch a model and you'
 
 `xylem` turns that into one command. No arguments prints help; subcommands handle the gateway and agent setup:
 
-```
+```text
 xylem serve [--addr :10178]              Start the gateway (default :10178)
 xylem login [--gateway URL]              Device-code login: confirm in the browser, then the token goes to ~/.xylem/credentials.json
 xylem agent init [--gateway URL] [--model M] [--force] [--timeout 5m] [--no-browser]
@@ -98,7 +98,7 @@ Where it writes:
 
 | Agent | File | Contents |
 |---|---|---|
-| Claude Code | `~/.claude/settings.json` | `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL`, `modelOverrides`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS` |
+| Claude Code | `~/.claude/settings.json` | `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS` |
 | Codex CLI | `~/.codex/config.toml` | `model_provider`, `model`, `[model_providers.xylem]` |
 | OpenCode | `~/.config/opencode/opencode.json(c)` | `model = xylem/<model>`, `providers.xylem` (package / baseURL / models) |
 | omp | `~/.omp/agent/models.yml` + `config.yml` | `providers.xylem` (api / baseUrl / models), `modelRoles.default = xylem/<model>` |
@@ -115,7 +115,7 @@ Windows, output limits and image support are not maintained here but synced from
 sync takes one authoritative value per model — the provider's own entry when there is one, otherwise the value the
 majority of resellers agree on (a single outlier does not skew it). The table is no longer stored in the repository:
 
-```
+```bash
 xylem models                    # list the local table (fetched once when it is empty)
 xylem models sync               # pull from models.dev → ~/.xylem/models.json
 xylem models sync --from URL    # use another source (self-hosted distribution / pinned snapshot)
@@ -134,7 +134,7 @@ xylem models sync --from URL    # use another source (self-hosted distribution /
 `xylem agents` compares the local version with the latest upstream at the same time (Claude Code / Codex against
 the npm registry, OpenCode / omp against GitHub Releases):
 
-```
+```text
 claude   Claude Code  ✓ 2.1.337
 opencode OpenCode     ↑ update available → 2.4.5
 ```

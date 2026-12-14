@@ -8,7 +8,7 @@
 
 上游返回：
 
-```
+```text
 upstream error: {"error":{"message":"此 API Key 已过期，请调整有效时间"}}
 ```
 
@@ -291,7 +291,7 @@ func classifyUpstreamError(err error) (kind errorKind, retryAfter time.Duration)
 
 ### 文件布局
 
-```
+```text
 internal/core/
 ├── router_cooldown.go       # 新增：冷却状态机（升档、降档、Retry-After、持久化、厂商级排序）
 ├── router_cooldown_test.go  # 新增：状态机单测（不碰网络）

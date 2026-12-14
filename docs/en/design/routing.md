@@ -42,7 +42,7 @@ rules live in `internal/core/router_intent.go`.
 
 Candidate models within one provider are scored by intent:
 
-```
+```text
 score = in_band(0 or -10+quality) + cost_weight×(1-normalized cost) + latency_weight×(1-normalized latency) - health_penalty
 ```
 
@@ -84,7 +84,7 @@ The trace of every successful request carries the breakdown for the model that s
 
 `intent_stats` aggregates by intent, so you can see which component a change came from:
 
-```
+```text
 intent_stats.chat = { requests, errors, tokens_in, tokens_out, cached_in, score_samples, avg_score }
 ```
 
@@ -157,7 +157,7 @@ when that leaves no candidates, the window limit is lifted once and selection re
 
 ## Assessing whether the intent rules fit
 
-`classfile` is this repository's intent classification rule set (the `signal` table in `router_intent.go`). To judge whether it fits your
+This repository's intent classification rules are the `signal` table in `router_intent.go`. To judge whether they fit your
 case, check the four points below instead of going by feel:
 
 1. **Agent turns**: any request carrying `tools` is `code`. If your product keeps tool definitions on for small talk, `chat`

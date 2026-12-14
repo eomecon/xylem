@@ -60,7 +60,7 @@ def docs_gap(text: str) -> list[str]:
     missing = []
     for match in re.finditer(r"\]\((docs/[^)#]+)", text):
         path = ROOT / match.group(1)
-        if not path.exists():
+        if not path.exists() or match.group(1).startswith("docs/en/"):
             continue
         if not (ROOT / "docs" / "en" / match.group(1)[len("docs/"):]).exists():
             missing.append(match.group(1))
