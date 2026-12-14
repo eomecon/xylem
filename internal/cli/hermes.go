@@ -119,10 +119,18 @@ func hermesApply(opts ApplyOptions) (*ApplyResult, error) {
 	// A named provider (instead of the bare "custom" route) carries the
 	// extra_headers override, so requests reach the gateway tagged as
 	// hermes-agent and the console/stats can attribute them.
+	//
+	// session_affinity_header pins every request from one conversation to the
+	// same upstream backend via x-opencode-session, so the gateway's prefix
+	// cache stays warm across turns. Without it the gateway falls back to a
+	// feature hash that concurrent auxiliary calls (compression, titles,
+	// approval checks) share with the main turn, polluting the cache and
+	// dropping the token hit rate from ~97% to ~72%.
 	sets := [][2]string{
 		{"providers.xylem.api", baseURL},
 		{"providers.xylem.key_env", "XYLEM_GATEWAY_KEY"},
 		{"providers.xylem.extra_headers.User-Agent", "hermes-agent"},
+		{"providers.xylem.session_affinity_header", "x-opencode-session"},
 		{"model.provider", "xylem"},
 		{"model.base_url", baseURL},
 		{"model.default", alias},
