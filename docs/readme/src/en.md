@@ -33,9 +33,6 @@ model name only — window, output, image support and the display name are fille
 ```bash
 # macOS / Linux (script from the official site)
 curl -fsSL https://eomecon.com/xylem/install.sh | sh
-
-# Pick a download source: github (default), gitee, gitcode; auto-selected by region
-curl -fsSL https://eomecon.com/xylem/install.sh | sh -s -- --repo gitee
 ```
 
 ```powershell

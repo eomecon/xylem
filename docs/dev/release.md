@@ -86,104 +86,27 @@ checksums.txt
 版本号通过 `-ldflags "-X github.com/eomecon/xylem/internal/version.Version=${tag}"` 注入
 （`internal/cli.Version()` 转发该值），`xylem version` 输出应与 tag 一致。
 
-## 镜像与官网
+## 分发
 
-GitHub 的 release workflow 只产出 GitHub Release。Gitee / GitCode 镜像与官网安装脚本
-用一条命令补齐（幂等，可重复跑）：
+**GitHub Releases 是唯一分发渠道。** tag 上的 `.github/workflows/release.yml` 构建六个
+包并发布，安装脚本（`scripts/install.sh`、`scripts/install.ps1`）只从
+`https://github.com/eomecon/xylem/releases` 下载，没有按地区选源，也没有镜像仓。
 
-```bash
-./scripts/upload-release.sh <version>   # 例：./scripts/upload-release.sh 2.8.0
-```
-
-它做三件事：
-
-1. GitHub：已有 release 就补传制品，没有就建；
-2. Gitee：`?access_token=` 走 `/attach_files` 传制品（缺的才传）；
-3. 官网：把 `scripts/install.sh`、`scripts/install.ps1` 同步进 `eomecon/website` 仓的
-   `public/xylem/` 并 push，EdgeOne Pages 自动部署。
-
-**上传前会先校验 `dist/`**：脚本拿 GitHub 上这一版的 `checksums.txt` 跟本地比对，
-不一致就整目录重下，再用 `sha256sum -c` 逐个核对，对不上就拒绝上传。这条是因为
-v2.10.0 发版时本地留着一份 v0.5.0 时代的 `dist/`，脚本照旧直接上传，把正确制品在
-GitHub / Gitee / GitCode 上全盖成了旧二进制。**镜像不会自动纠正**：Gitee 与 GitCode
-对同名附件是"存在即跳过"，制品被传错后必须手动删旧的再传：
+官网地址 **`https://eomecon.com/xylem/install.sh`** 是脚本的对外入口：官网仓
+`eomecon/website` 的 `public/xylem/` 存的是**拷贝**，不是软链。改了 `scripts/install.sh`
+或 `scripts/install.ps1` 之后要跑：
 
 ```bash
-# Gitee：列出附件 id 后逐个删
-curl -s "https://gitee.com/api/v5/repos/eomecon/xylem/releases/<release-id>/attach_files?access_token=<token>"
-curl -s -X DELETE "https://gitee.com/api/v5/repos/eomecon/xylem/releases/<release-id>/attach_files/<file-id>?access_token=<token>"
-# GitCode：按 asset-id 删（--yes 跳过确认）
-gitcode release view v2.10.0 -R eomecon/xylem --json
-gitcode release delete-asset v2.10.0 <asset-id> -R eomecon/xylem --yes
+./scripts/sync-install-to-website.sh            # 推到 eomecon/website，EdgeOne Pages 自动部署
+./scripts/sync-install-to-website.sh --dry-run  # 只打印将要提交的 diff
 ```
 
-脚本现在自己会做这件事：按远端附件的**大小**与本地比对，不一致就删了重传；`--check`
-只对账不上传，不一致退出 1。
+凭据用 `WEBSITE_PAT`，本地没有时退回 `gh auth token`；这个 PAT 只需要 `eomecon/website`
+的 Contents 读写。README、发布正文、`.github/RELEASE_NOTES_TEMPLATE.md` 的安装段都用官网
+地址，不要再写 `raw.githubusercontent.com`。
 
-### 两家镜像凭据与传输方式
-
-| 平台 | 传输 | 凭据来源 |
-|---|---|---|
-| Gitee | REST v5（`gitee.com/api/v5`，curl，**无需 CLI**） | `GITEE_TOKEN`，本地则读 `~/.config/gitee/credentials.yml` |
-| GitCode | 官方 `gitcode` CLI（公开 v5 API 不返回 release / 附件 id） | `GC_CONFIG_DIR` 下的登录态，本地默认 `~/.config/gc` |
-| 官网 `eomecon/website` | `git clone/push`（`x-access-token`） | `WEBSITE_PAT`，本地退回 `gh auth token` |
-
-GitHub Actions 的托管 runner **装不了 `gitcode`**：`gitcode.com/gitcode-cli/cli` 对
-`go install` 返回 403，`gitcode-cli/cli` 也没有 release 制品，GitHub 镜像仓的 `go.mod`
-声明的又是 `gitcode.com/...` 路径（module path 不匹配）。但它的源码能 `git clone` 也能
-`go build`，所以 `mirror.yml` 在 runner 上现场编译一份（锁定 commit `3e0d9fb`），用
-`GC_TOKEN` 环境变量认证 —— 不需要自托管 runner。
-
-### 镜像仓的代码怎么同步
-
-本地仓**只有一个 remote**：`origin`（GitHub）。Gitee 与 GitCode 的代码、制品、README
-全部由 `mirror.yml` 推送，本地不需要（也不再有）`gitee` / `gitcode` 两个 remote，避免
-"两处都得记得推"。
-
-流程在 CI 里按顺序走三步，顺序不能反：
-
-1. `scripts/upload-release.sh` —— 制品（Gitee REST / GitCode CLI）
-2. `scripts/sync-code.sh` —— `git push --force` 本次提交到两个镜像（`--force` 是因为镜像
-   头上带着自己的 README 提交），顺带推 tag
-3. `scripts/publish-readme.sh` —— 把该平台自己的 README 提交回去；直接推代码会把英文
-   `README.md` 盖上去
-
-触发方式：release 完成自动触发；手动补跑 `make mirror-trigger`（= `gh workflow run mirror.yml`）。
-
-结果：三个仓的**代码**同一 commit，镜像仓 head 比 GitHub 多一条「适配本站的 README」提交。
-
-### 凭据怎么给多个仓库用
-
-`eomecon` 是**用户账号**，不是组织 —— GitHub 的用户账号没有"账号级 secret"，只有组织
-才支持 `gh secret set NAME --org <org> --visibility all`。所以现在两种做法：
-
-1. **复制到每个仓库**（现在这样）：`scripts/sync-repo-secrets.sh --all` 会把
-   `GITEE_TOKEN`、`GITCODE_TOKEN` 写到账号下所有仓库，`WEBSITE_PAT` 只写给需要推官网的
-   仓库。**token 轮换后重跑一次**，新建的仓库也重跑一次就补齐。
-   ```bash
-   ./scripts/sync-repo-secrets.sh --all --dry-run          # 先看会动哪些仓库
-   ./scripts/sync-repo-secrets.sh --all                    # 写 GITEE/GITCODE
-   ./scripts/sync-repo-secrets.sh --repos xylem --secrets WEBSITE_PAT
-   ```
-2. **把账号转成组织**（Settings → Account → Convert account to organization）：仓库路径
-   `eomecon/x` 不变，之后一份 org secret 全仓继承，不用再复制。转换不可逆，账号类型、
-   计费、PAT 归属都会变，属于一次性决定。
-
-注意 token 只能放 **Secrets**，不能放 **Variables**：Variables 在 workflow 里以
-`vars.*` 明文可读，公开仓库任何人都能看到，密钥写进去等于公开。
-
-`WEBSITE_PAT` 目前是个人 token（权限很宽），只发给了 `xylem` 一个仓库。更稳的做法是建
-一个**限定 `eomecon/website` 的 fine-grained PAT**（Contents: read/write）替换它，这样
-即使某个 workflow 被投毒，拿到的也只是官网仓的写权限。
-GitHub 上的制品由 tag 的 release workflow 生成：传错后 `gh run rerun <run-id>` 重跑
+制品传错时：GitHub 上的制品由 tag 的 release workflow 生成，`gh run rerun <run-id>` 重跑
 那次 tag 的运行即可重新构建并覆盖（`workflow_dispatch` 不行，它的版本号会变成 `0.0.0-dev`）。
-
-官网地址是 **`https://eomecon.com/xylem/install.sh`**（脚本支持 `--repo github|gitee|gitcode`，
-不指定按地区自动选）。README、发布正文、`.github/RELEASE_NOTES_TEMPLATE.md` 的安装段都用这个地址，
-不要再写 `raw.githubusercontent.com`。
-
-> 官网仓里的 `public/xylem/install.sh` 是拷贝、不是软链；改了 `scripts/install.sh` 一定要跑
-> `upload-release.sh` 或手动同步，否则官网版本会落后。
 
 ## 发布正文
 

@@ -2,7 +2,7 @@
 #   irm https://eomecon.com/xylem/install.ps1 | iex
 #   powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 gateway
 #   powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 gateway docker
-#   powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 --repo gitee docker v2.8.0
+#   powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 docker v2.8.0
 #   powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 update
 #   powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 update v2.10.2
 #   powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 update gateway
@@ -12,7 +12,6 @@
 # Save the script, or invoke the downloaded text as a scriptblock, to pass them.
 #
 # Positional words, any order (same as install.sh):
-#   --repo <name>     github (default on Windows), gitee, or gitcode
 #   gateway           after installing the CLI, run `xylem gateway` in the
 #                     background. The command returns. Logs append to gateway.log
 #                     in the config directory. Windows cannot confirm a process
@@ -36,8 +35,9 @@
 #   XYLEM_VERSION      pin a version, e.g. v2.8.0 (default: latest). The value
 #                      `latest` is also accepted here.
 #   XYLEM_INSTALL_DIR  install directory (default: %LOCALAPPDATA%\xylem\bin)
-#   XYLEM_BASE_URL     mirror root; requires a version
-#   XYLEM_REPO         owner/repo (default: eomecon/xylem)
+#   XYLEM_BASE_URL     override the download root (an airgapped or local
+#                      mirror); requires a version
+#   XYLEM_REPO         owner/repo on GitHub (default: eomecon/xylem)
 #   XYLEM_PORT         host port (default: 10178). The container listens on 10178.
 #   XYLEM_HOME         data directory (default: %USERPROFILE%\.xylem). No config
 #                      file is generated.
@@ -46,6 +46,7 @@
 #                      non-empty and not 0: print the plan and exit. No download,
 #                      no install, no docker.
 #
+# Downloads come from GitHub Releases only: https://github.com/<XYLEM_REPO>/releases.
 # Windows has no POSIX uid/gid. `xylem docker` says so and omits --user. It does
 # not invent a uid.
 # This script never stops or removes containers. In particular it does not touch
@@ -60,7 +61,6 @@ function Say($msg) { Write-Host $msg }
 function Ok($msg)  { Write-Host "[ok] $msg" -ForegroundColor Green }
 function Fail($msg) { Write-Host "[!!] $msg" -ForegroundColor Red; exit 1 }
 
-$RepoName = ""
 $VersionArg = ""
 $WantGateway = $false
 $WantDocker = $false
@@ -68,19 +68,6 @@ $WantUpdate = $false
 $i = 0
 while ($i -lt $args.Count) {
     $a = [string]$args[$i]
-    if ($a -eq "--repo") {
-        if ($i + 1 -ge $args.Count) { Fail "--repo 需要一个参数" }
-        $RepoName = [string]$args[$i + 1]
-        if (-not $RepoName) { Fail "--repo 需要一个参数" }
-        $i += 2
-        continue
-    }
-    if ($a.StartsWith("--repo=")) {
-        $RepoName = $a.Substring(7)
-        if (-not $RepoName) { Fail "--repo 需要一个参数" }
-        $i += 1
-        continue
-    }
     if ($a -eq "gateway") {
         $WantGateway = $true
         $i += 1
@@ -110,10 +97,6 @@ if ($VersionArg) {
     if (-not $VersionArg -or $VersionArg -notmatch '^[0-9]') {
         Fail "无效的版本号: $VersionArg"
     }
-}
-
-if ($RepoName -and $RepoName -notin @("github", "gitee", "gitcode")) {
-    Fail "unknown repo: $RepoName（可选 github、gitee、gitcode）"
 }
 
 $OwnerRepo = if ($env:XYLEM_REPO) { $env:XYLEM_REPO } else { "eomecon/xylem" }
@@ -155,13 +138,12 @@ if ($env:XYLEM_HOME) {
 $Dry = $env:XYLEM_INSTALL_DRY_RUN
 if ($Dry -and $Dry -ne "0") {
     $ImageShown = if ($Mode -eq "docker") { $Image } else { "-" }
-    $RepoShown = if ($RepoName) { $RepoName } else { "github" }
     $VersionShown = if ($VersionArg) { $VersionArg } else { "latest" }
     Write-Output "mode=$Mode"
     Write-Output "image=$ImageShown"
     Write-Output "port=$Port"
     Write-Output "data=$Data"
-    Write-Output "repo=$RepoShown"
+    Write-Output "repo=$OwnerRepo"
     Write-Output "version=$VersionShown"
     switch ($Mode) {
         "cli" { Write-Output "将只安装 CLI，不启动网关。" }
@@ -174,40 +156,10 @@ if ($Dry -and $Dry -ne "0") {
 
 $InstallDir = if ($env:XYLEM_INSTALL_DIR) { $env:XYLEM_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "xylem\bin" }
 
-function Resolve-LatestTag([string]$Forge, [string]$Owner) {
-    $api = switch ($Forge) {
-        "gitee" { "https://gitee.com/api/v5/repos/$Owner/releases/latest" }
-        "gitcode" { "https://gitcode.com/api/v5/repos/$Owner/releases/latest" }
-        default { Fail "无法解析 latest：$Forge" }
-    }
-    try {
-        $resp = Invoke-RestMethod -Uri $api -UseBasicParsing
-    } catch {
-        Fail "没有找到 ${Owner} 的 release；请显式给版本，例如 v2.8.0"
-    }
-    $tag = [string]$resp.tag_name
-    if (-not $tag) { Fail "没有找到 ${Owner} 的 release；请显式给版本，例如 v2.8.0" }
-    return $tag
-}
-
-function Get-ReleasePrefix([string]$Forge, [string]$VersionNumber) {
+function Get-ReleasePrefix([string]$VersionNumber) {
     if ($BaseUrl) { return $BaseUrl }
-    $name = if ($Forge) { $Forge } else { "github" }
-    switch ($name) {
-        "github" {
-            if (-not $VersionNumber) { return "https://github.com/$OwnerRepo/releases/latest/download" }
-            return "https://github.com/$OwnerRepo/releases/download/v$VersionNumber"
-        }
-        "gitee" {
-            $tag = if ($VersionNumber) { "v$VersionNumber" } else { Resolve-LatestTag "gitee" $OwnerRepo }
-            return "https://gitee.com/$OwnerRepo/releases/download/$tag"
-        }
-        "gitcode" {
-            $tag = if ($VersionNumber) { "v$VersionNumber" } else { Resolve-LatestTag "gitcode" $OwnerRepo }
-            return "https://gitcode.com/$OwnerRepo/releases/download/$tag"
-        }
-        default { Fail "unknown repo: $name（可选 github、gitee、gitcode）" }
-    }
+    if (-not $VersionNumber) { return "https://github.com/$OwnerRepo/releases/latest/download" }
+    return "https://github.com/$OwnerRepo/releases/download/v$VersionNumber"
 }
 
 $arch = switch ($env:PROCESSOR_ARCHITECTURE) {
@@ -216,7 +168,7 @@ $arch = switch ($env:PROCESSOR_ARCHITECTURE) {
     default { Fail "不支持的架构: $($env:PROCESSOR_ARCHITECTURE)（支持 amd64 / arm64）" }
 }
 
-$prefix = Get-ReleasePrefix $RepoName $VersionArg
+$prefix = Get-ReleasePrefix $VersionArg
 $asset = "xylem_windows_$arch.tar.gz"
 $url = "$prefix/$asset"
 $sumsUrl = "$prefix/checksums.txt"

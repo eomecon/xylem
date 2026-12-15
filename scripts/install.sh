@@ -1,21 +1,18 @@
 #!/bin/sh
-# Install the xylem CLI from GitHub, Gitee, or GitCode releases.
+# Install the xylem CLI from GitHub Releases.
 # Positional words can start the gateway after that install. Nothing here
 # clones the repository or compiles Go on the user's machine.
 #
 #   curl -fsSL https://eomecon.com/xylem/install.sh | sh
 #   curl -fsSL https://eomecon.com/xylem/install.sh | sh -s -- v2.8.0
-#   curl -fsSL https://eomecon.com/xylem/install.sh | sh -s -- --repo gitee
-#   curl -fsSL https://eomecon.com/xylem/install.sh | sh -s -- --repo gitcode
 #   curl -fsSL https://eomecon.com/xylem/install.sh | sh -s -- gateway
 #   curl -fsSL https://eomecon.com/xylem/install.sh | sh -s -- gateway docker
-#   curl -fsSL https://eomecon.com/xylem/install.sh | sh -s -- --repo gitee gateway docker v2.8.0
+#   curl -fsSL https://eomecon.com/xylem/install.sh | sh -s -- gateway docker v2.8.0
 #   curl -fsSL https://eomecon.com/xylem/install.sh | sh -s -- update
 #   curl -fsSL https://eomecon.com/xylem/install.sh | sh -s -- update v2.10.2
 #   curl -fsSL https://eomecon.com/xylem/install.sh | sh -s -- update gateway
 #
 # Arguments, in any order:
-#   --repo <name>     download source: github (default), gitee, or gitcode
 #   gateway           after installing the CLI, run `xylem gateway` in the
 #                     background. The command prints the address, pid and log
 #                     path, then returns, so this script exits too. Logs append
@@ -38,9 +35,11 @@
 #   XYLEM_VERSION      release to install (overrides the positional version)
 #   XYLEM_INSTALL_DIR  directory for the binary (default: /usr/local/bin when
 #                      writable, otherwise ~/.local/bin)
-#   XYLEM_BASE_URL     mirror root that serves xylem_<os>_<arch>.tar.gz and
-#                      checksums.txt; requires XYLEM_VERSION
-#   XYLEM_REPO         owner/repo to download from (default: eomecon/xylem)
+#   XYLEM_BASE_URL     override the download root that serves
+#                      xylem_<os>_<arch>.tar.gz and checksums.txt (an airgapped
+#                      or local mirror); requires XYLEM_VERSION. Default is the
+#                      GitHub release for that version.
+#   XYLEM_REPO         owner/repo on GitHub to download from (default: eomecon/xylem)
 #   XYLEM_PORT         host port (default: 10178). Inside Docker the process
 #                      still listens on 10178.
 #   XYLEM_HOME         data directory (default: ~/.xylem). No config file is
@@ -48,33 +47,22 @@
 #   XYLEM_IMAGE        local image tag for docker mode (default: xylem-gateway:stable).
 #                      Built locally and never pushed.
 #   XYLEM_INSTALL_DRY_RUN
-#                      non-empty and not 0: print mode, image, port, data, repo
-#                      and version, then exit. No download, no install, no docker.
+#                      non-empty and not 0: print mode, image, port, data and
+#                      version, then exit. No download, no install, no docker.
 #
+# Downloads come from GitHub Releases only: https://github.com/<XYLEM_REPO>/releases.
 # The tarball is verified against the release's checksums.txt before anything is
 # written to the install directory. Windows uses install.ps1 instead.
 # This script never stops or removes containers. In particular it does not touch
 # xylem-gateway-gateway-1 or xylem-kq-db.
 set -eu
 
-repo_name=""
 version=""
 want_gateway=0
 want_docker=0
 want_update=0
 while [ $# -gt 0 ]; do
     case "$1" in
-        --repo)
-            [ $# -ge 2 ] || { echo "error: --repo 需要一个参数" >&2; exit 1; }
-            repo_name="$2"
-            [ -n "$repo_name" ] || { echo "error: --repo 需要一个参数" >&2; exit 1; }
-            shift 2
-            ;;
-        --repo=*)
-            repo_name="${1#--repo=}"
-            [ -n "$repo_name" ] || { echo "error: --repo 需要一个参数" >&2; exit 1; }
-            shift
-            ;;
         gateway)
             want_gateway=1
             shift
@@ -171,17 +159,6 @@ else
     die "需要 HOME 或 XYLEM_HOME 来确定数据目录"
 fi
 
-if [ -n "$repo_name" ]; then
-    case "$repo_name" in
-        github|gitee|gitcode) ;;
-        *) die "unknown repo: $repo_name（可选 github、gitee、gitcode）" ;;
-    esac
-fi
-
-if [ -n "$base" ] && [ -z "$version" ]; then
-    die "XYLEM_BASE_URL 需要同时给 XYLEM_VERSION"
-fi
-
 if [ -n "$version" ]; then
     version=${version#v}
     [ -n "$version" ] || die "版本号为空"
@@ -189,6 +166,10 @@ if [ -n "$version" ]; then
         [0-9]*) ;;
         *) die "无效的版本号: $version" ;;
     esac
+fi
+
+if [ -n "$base" ] && [ -z "$version" ]; then
+    die "XYLEM_BASE_URL 需要同时给 XYLEM_VERSION"
 fi
 
 case "$port" in
@@ -227,7 +208,7 @@ if [ -n "${XYLEM_INSTALL_DRY_RUN:-}" ] && [ "${XYLEM_INSTALL_DRY_RUN}" != "0" ];
     say "image=${image_shown}"
     say "port=${port}"
     say "data=${data}"
-    say "repo=${repo_name:-auto}"
+    say "repo=${owner_repo}"
     say "version=${version:-latest}"
     case "$mode" in
         cli) say "将只安装 CLI，不启动网关。" ;;
@@ -239,24 +220,6 @@ if [ -n "${XYLEM_INSTALL_DRY_RUN:-}" ] && [ "${XYLEM_INSTALL_DRY_RUN}" != "0" ];
 fi
 
 command -v curl >/dev/null 2>&1 || die "需要 curl"
-
-# 未指定源时按地区自动选：中国大陆用 Gitee 镜像，其余用 GitHub。
-if [ -z "$repo_name" ]; then
-    say "Detecting location..."
-    country=$(curl -s --max-time 3 https://ipinfo.io/country 2>/dev/null || echo "")
-    if [ "$country" = "CN" ]; then
-        repo_name="gitee"
-        say "Location: China, using Gitee mirror"
-    else
-        repo_name="github"
-        say "Location: ${country:-unknown}, using GitHub"
-    fi
-fi
-
-case "$repo_name" in
-    github|gitee|gitcode) ;;
-    *) die "unknown repo: $repo_name（可选 github、gitee、gitcode）" ;;
-esac
 
 case $(uname -s) in
 Darwin) os=darwin ;;
@@ -273,19 +236,8 @@ arm64 | aarch64) arch=arm64 ;;
 esac
 
 if [ -z "$version" ]; then
-    [ -z "$base" ] || die "XYLEM_BASE_URL 需要同时给 XYLEM_VERSION"
-    case "$repo_name" in
-        github)
-            # /releases/latest 重定向带 tag，取最新版本不耗 API、不撞限流。
-            version=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$owner_repo/releases/latest" | sed -n 's#.*/tag/##p')
-            ;;
-        gitee)
-            version=$(curl -fsSL "https://gitee.com/api/v5/repos/$owner_repo/releases/latest" | sed -n 's/.*"tag_name":"\([^"]*\)".*/\1/p')
-            ;;
-        gitcode)
-            version=$(curl -fsSL "https://gitcode.com/api/v5/repos/$owner_repo/releases/latest" | sed -n 's/.*"tag_name":"\([^"]*\)".*/\1/p')
-            ;;
-    esac
+    # /releases/latest 重定向带 tag，取最新版本不耗 API、不撞限流。
+    version=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$owner_repo/releases/latest" | sed -n 's#.*/tag/##p')
     [ -n "$version" ] || die "没有找到 $owner_repo 的 release；请显式给版本，例如 sh -s -- v2.8.0"
 fi
 
@@ -297,11 +249,7 @@ case $version in
 esac
 
 if [ -z "$base" ]; then
-    case "$repo_name" in
-        github)  base="https://github.com/$owner_repo/releases/download/v$version" ;;
-        gitee)   base="https://gitee.com/$owner_repo/releases/download/v$version" ;;
-        gitcode) base="https://gitcode.com/$owner_repo/releases/download/v$version" ;;
-    esac
+    base="https://github.com/$owner_repo/releases/download/v$version"
 fi
 
 asset="xylem_${os}_${arch}.tar.gz"
@@ -312,7 +260,7 @@ say "    ${base}/${asset}"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/xylem-install.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 
-curl -fsSL --retry 3 -o "$tmp/$asset" "$base/$asset" || die "下载失败: $base/$asset（来源 $repo_name）"
+curl -fsSL --retry 3 -o "$tmp/$asset" "$base/$asset" || die "下载失败: $base/$asset"
 curl -fsSL --retry 3 -o "$tmp/checksums.txt" "$base/checksums.txt" || die "下载校验和失败: $base/checksums.txt"
 verify_file "$tmp" "$asset" "$tmp/checksums.txt"
 ok "校验和通过"

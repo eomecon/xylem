@@ -33,7 +33,7 @@ jobs:
           go-version-file: go.mod
       - name: Routes manifest check
         run: go run ./tools/genroutes --check
-      - name: README check (generated files current, no cross-host mentions)
+      - name: README check (generated files current)
         run: python3 scripts/readme.py --check
       - name: Build
         run: go build ./...

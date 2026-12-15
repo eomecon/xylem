@@ -15,8 +15,8 @@ LDFLAGS := -X $(LDVERSION)=$(VERSION)
 
 .DEFAULT_GOAL := build
 .PHONY: help build dev stable tui status gen fmt vet test vuln e2e check readme \
-        snapshot clean install-deps bootstrap-dirs \
-        deploy stable-docker stable-docker-down stable-logs stable-shell stable-restart mirror-trigger \
+        snapshot clean install-deps bootstrap-dirs sync-website \
+        deploy stable-docker stable-docker-down stable-logs stable-shell stable-restart \
         dev-docker dev-docker-down dev-logs dev-shell
 
 ## help: list targets
@@ -138,13 +138,13 @@ check:
 	go vet ./...
 	go test ./...
 
-## readme: regenerate the per-host READMEs (docs/readme/src + platforms → README.md, README.zh-CN.md, docs/readme/out/*)
+## readme: regenerate the READMEs (docs/readme/src + platforms → README.md, README.zh-CN.md)
 readme:
 	python3 scripts/readme.py
 
-## mirror-trigger: let GitHub CI sync code, artifacts and READMEs to gitee and gitcode
-mirror-trigger:
-	gh workflow run mirror.yml
+## sync-website: copy scripts/install.{sh,ps1} into eomecon/website (serves eomecon.com/xylem/)
+sync-website:
+	./scripts/sync-install-to-website.sh
 
 ## snapshot: cross-compile release tarballs + checksums into dist/ (no publish)
 snapshot:

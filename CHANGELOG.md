@@ -26,11 +26,13 @@
 - **镜像版本号写对**：Dockerfile 的 `-ldflags` 指向 `internal/version.Version`（原来指向不存在的符号），容器内 `xylem version` 与 tag 版本一致。
 - **容器显式两个根**：`XYLEM_HOME`（服务端根）与 `XYLEM_CLIENT_DIR` 都写进 compose 和 `xylem docker`，客户端根不再落在挂载目录里。
 - **`make deploy` 自证**：结束打印 env 文件、镜像 tag、git sha、数据目录与属主；部署只认发布镜像与清单，工作目录里的 compose/代码版本不参与。
+- **分发只走 GitHub Releases**：两个安装脚本删掉 `--repo` 参数与按地区自动选源的整段（原来 `ipinfo.io` 判定 `CN` 时默认走 Gitee），只从 `https://github.com/eomecon/xylem/releases` 下载；`XYLEM_VERSION` 固定版本、`XYLEM_INSTALL_DIR` 改目录、`XYLEM_BASE_URL` 覆盖下载根（离线/本地源，需带版本）都保留。官网 `https://eomecon.com/xylem/install.sh` 仍是唯一对外入口。
 
 ### 移除
 - **裸 `docker compose up` 退役**：compose 里不再有 `${HOST_UID:-1000}`、`${XYLEM_HOME:-${HOME}/.xylem}` 这类回退默认值，缺 env 文件就直接报错。`.env.example`、`docker-compose.verify.yml` 删除。
 - **`chown … || true` 退役**：属主不对时容器不再改属主也不再继续启动，直接退出。
 - **SurrealDB 残留清干净**：`XYLEM_SURREAL_*` 说明、`xylem-gateway-surrealdb-1` 这个受保护容器名，以及依赖 SurrealDB 的已退役设计稿 `docs/design/superagent-kb.md` 都删掉。统计投影 2.10.1 已退役；要重新启用必须单独起库并显式配置，没有默认 endpoint。
+- **Gitee / GitCode 镜像机制删除**：`.github/workflows/mirror.yml`、`scripts/sync-code.sh`、`scripts/publish-readme.sh`、`scripts/sync-repo-secrets.sh`、`scripts/upload-release.sh`，以及 `docs/readme/platforms/{gitee,gitcode}.json` 与 `docs/readme/out/` 下的两份平台 README 全部删除；`readme.py` 只剩 GitHub 一份清单，不再做跨站提及检查。`--repo github|gitee|gitcode` 这一参数随之消失，带 `--repo` 的旧命令行会以「未知选项」退出。官网仓里的脚本副本原由 `upload-release.sh` 顺带推送，现在改由新的 `scripts/sync-install-to-website.sh`（`make sync-website`）负责。
 
 ### 修复
 - **客户端目录写不进去时，`xylem tui` 不再退出**：把网关地址记到客户端目录的 `tui-gateway` 失败（目录属于别的用户、只读挂载、容器里）原来会让命令直接报 `permission denied` 退出，`--gateway` 和在地址框里手输地址两条路都一样。现在只打一行警告，本次照样用这个地址；空地址、非 http/https 的地址仍然拒绝、不写文件。
