@@ -90,7 +90,7 @@ func StartBackgroundGateway(addr string) error {
 }
 
 func gatewayLogPath() string {
-	return filepath.Join(core.ConfigDir(), gatewayLogFile)
+	return core.ClientPath(gatewayLogFile)
 }
 
 func listenDisplay(addr string) string {

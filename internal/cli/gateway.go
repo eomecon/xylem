@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/eomecon/xylem/internal/core"
 	"github.com/eomecon/xylem/internal/i18n"
 )
 
@@ -166,10 +167,8 @@ func configCandidates() []string {
 	if v := strings.TrimSpace(os.Getenv("AI_GATEWAY_CONFIG")); v != "" {
 		paths = append(paths, v)
 	}
-	// user-level config first, then the legacy in-repo config.json
-	if home, err := os.UserHomeDir(); err == nil {
-		paths = append(paths, filepath.Join(home, ".xylem", "config.json"))
-	}
+	// server root first (the manifest's XYLEM_HOME), then the legacy in-repo config.json
+	paths = append(paths, core.DefaultRegistryPath())
 	if wd, err := os.Getwd(); err == nil {
 		for i := 0; i < 6; i++ {
 			paths = append(paths, filepath.Join(wd, "config.json"))

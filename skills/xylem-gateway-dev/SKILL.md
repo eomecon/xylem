@@ -37,6 +37,20 @@ then                    → make fmt && make check && make build
 - The Makefile does `unexport GOROOT`. If you call go by hand, `unset GOROOT` yourself or the build
   reports a version mismatch.
 
+## Data roots
+
+Two roots, split by owner; do not add a third or rejoin them:
+
+- client (`core.ClientDir()`): `~/.xylem/tui`, override `XYLEM_CLIENT_DIR` (the old
+  `XYLEM_CONFIG_DIR` still moves this root only). Holds `credentials.json`, `tui-gateway`,
+  `agent.yaml`, `models.json`.
+- server (`core.ServerDir()`): `XYLEM_HOME` from `deploy/env/*.env`, override
+  `XYLEM_SERVER_DIR`; legacy fallback `~/.xylem` only when no manifest is present. Holds
+  `config.json`, `stats.jsonl`, `cooldown.json`, `auth_tokens.json`.
+
+Reads fall back to the old shared `~/.xylem` root (read-only); writes never do. `xylem migrate-data`
+(dry run) sorts the old layout into both roots and is idempotent.
+
 ## Traps (each one already shipped as a bug)
 
 **Secret masking can corrupt the source.** Editing a line that contains a call like

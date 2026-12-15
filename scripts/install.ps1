@@ -49,7 +49,7 @@
 # Windows has no POSIX uid/gid. `xylem docker` says so and omits --user. It does
 # not invent a uid.
 # This script never stops or removes containers. In particular it does not touch
-# xylem-gateway-gateway-1, xylem-gateway-surrealdb-1, or xylem-kq-db.
+# xylem-gateway-gateway-1 or xylem-kq-db.
 #
 # The release archive is unpacked with tar.exe, which ships with Windows 10 1803+
 # (bsdtar). No administrator rights are needed for the CLI install.

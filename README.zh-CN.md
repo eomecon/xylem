@@ -111,7 +111,8 @@ Windows 用同一对词（`docker` 同样取 Linux 发布包做本地镜像，�
 
 宿主端口用 `XYLEM_PORT`（默认 10178），数据目录用 `XYLEM_HOME`（默认 `~/.xylem`），本地镜像标签用 `XYLEM_IMAGE`（默认 `xylem-gateway:stable`）。端口已被占用时脚本会说明是哪个端口并退出，不会停掉已有容器。
 
-已经克隆了本仓库的，仍可在仓库目录执行 `make stable-docker` 起正式栈，或 `make dev` 用本地二进制在 `:10179` 调试（数据在 `~/.xylem-verify`）。
+已经克隆了本仓库的，在仓库目录执行 `make deploy` 按 `deploy/env/prod.env` 部署正式栈（数据在 `/data/xylem/prod`），
+或 `make dev` 用本地二进制在 `:10179` 调试（数据在 `/data/xylem/dev`）。默认值只有 `deploy/env/*.env` 一处。
 
 ## 支持矩阵
 

@@ -17,7 +17,8 @@ import (
 // The catalog is not maintained in this repo. `xylem models sync` downloads
 // models.dev's public catalog, picks one authoritative entry per model family
 // (the lab's own provider entry when there is one, otherwise what most gateways
-// publish) and stores a compact copy in ~/.xylem/models.json. Adding a model is
+// publish) and stores a compact copy in the client root (~/.xylem/tui/models.json).
+// Adding a model is
 // an upstream data change: no edit here, no rebuild.
 
 // DefaultSource is the public catalog.
@@ -48,20 +49,33 @@ type table struct {
 	Models  []Spec `json:"models"`
 }
 
-// LocalPath is the synced copy. It mirrors core.ConfigDir's resolution so the
-// model table and the config land in the same place; modelspec cannot import
-// core (core imports it), hence the duplicated few lines.
+// LocalPath is the synced copy, in the client root (models.json is per-user
+// state, not gateway state). It mirrors core.ClientDir's resolution because
+// modelspec cannot import core (core imports it), hence the duplicated lines:
+// XYLEM_CLIENT_DIR > XYLEM_CONFIG_DIR (pre-split override) > ~/.xylem/tui.
 func LocalPath() string {
+	if d := strings.TrimSpace(os.Getenv("XYLEM_CLIENT_DIR")); d != "" {
+		return filepath.Join(d, "models.json")
+	}
 	if d := strings.TrimSpace(os.Getenv("XYLEM_CONFIG_DIR")); d != "" {
 		return filepath.Join(d, "models.json")
 	}
-	if d := strings.TrimSpace(os.Getenv("XYLEM_HOME")); d != "" {
-		return filepath.Join(d, "models.json")
-	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" && home != "/" {
-		return filepath.Join(home, ".xylem", "models.json")
+		return filepath.Join(home, ".xylem", "tui", "models.json")
 	}
-	return ".xylem/models.json"
+	return filepath.Join(".xylem", "tui", "models.json")
+}
+
+// legacyPath is where the table sat before the client/server split. It is read
+// only, so an existing sync keeps working until `xylem migrate-data --apply`.
+func legacyPath() string {
+	if home, err := os.UserHomeDir(); err == nil && home != "" && home != "/" {
+		p := filepath.Join(home, ".xylem", "models.json")
+		if p != LocalPath() {
+			return p
+		}
+	}
+	return ""
 }
 
 var (
@@ -86,6 +100,13 @@ func Info() Meta {
 func reload() {
 	p := LocalPath()
 	fi, err := os.Stat(p)
+	if err != nil {
+		if lp := legacyPath(); lp != "" {
+			if lfi, lerr := os.Stat(lp); lerr == nil {
+				p, fi, err = lp, lfi, nil
+			}
+		}
+	}
 	if err != nil {
 		mu.Lock()
 		cached, meta, cacheKey = nil, Meta{}, ""

@@ -297,8 +297,8 @@ var zhMessages = map[string]string{
 
 	// superagent (xylem agent init)
 	"cmd.agent.short":            "superagent：只持网关令牌的零密钥 agent",
-	"cmd.agent.init.short":       "设备码登录网关，生成 ~/.xylem/agent.yaml（不含任何厂商密钥）",
-	"cmd.agent.init.long":        "申请设备码 → 浏览器确认 → 轮询取 token → 写 ~/.xylem/agent.yaml（0600）。\nagent.yaml 只放网关地址与网关签发的设备 token；加载时若出现厂商密钥字段会直接报错。\n文件已存在时不覆盖，需显式加 --force。",
+	"cmd.agent.init.short":       "设备码登录网关，生成 ~/.xylem/tui/agent.yaml（不含任何厂商密钥）",
+	"cmd.agent.init.long":        "申请设备码 → 浏览器确认 → 轮询取 token → 写 ~/.xylem/tui/agent.yaml（0600）。\nagent.yaml 只放网关地址与网关签发的设备 token；加载时若出现厂商密钥字段会直接报错。\n文件已存在时不覆盖，需显式加 --force。",
 	"agent.init.flag_gateway":    "网关地址，默认 http://127.0.0.1:10178",
 	"agent.init.flag_model":      "默认模型；留空则交给网关智能选型",
 	"agent.init.flag_force":      "覆盖已存在的 agent.yaml",
@@ -322,13 +322,35 @@ var zhMessages = map[string]string{
 	"agent.parse_failed":         "解析 %s 失败: %v",
 	"agent.incomplete":           "%s 缺少 gateway 或 token",
 
+	// migrate-data
+	"migrate.flag_apply":        "真正写入磁盘（默认只打印对照表）",
+	"migrate.usage":             "用法: xylem migrate-data [--apply]",
+	"migrate.roots":             "旧目录: %s\n客户端: %s\n服务端: %s",
+	"migrate.table_header":      "%-24s %-46s %s\n",
+	"migrate.col_action":        "动作",
+	"migrate.col_file":          "文件",
+	"migrate.col_target":        "目标",
+	"migrate.no_target":         "-",
+	"migrate.action.move":       "搬移",
+	"migrate.action.exists":     "已存在（不覆盖）",
+	"migrate.action.inplace":    "已就位",
+	"migrate.action.leave":      "遗留（不搬）",
+	"migrate.dry_summary":       "dry-run：可搬移 %d 个，同名不覆盖 %d 个，遗留不搬 %d 个。确认后加 --apply 执行。",
+	"migrate.applied":           "已搬移 %d 个文件；同名未覆盖 %d 个，遗留未动 %d 个。",
+	"migrate.conflict_hint":     "同名文件已在目标目录存在（客户端 %s / 服务端 %s），没有覆盖；确认后手动处理。",
+	"migrate.leftover_hint":     "遗留文件不搬移，确认可删后自行删除。",
+	"migrate.err_server_legacy": "服务端目录仍是旧目录 %s：先按部署清单设置 XYLEM_HOME（见 deploy/env/prod.env）再迁移。",
+	"migrate.err_no_legacy":     "没有旧布局：%s 不存在。",
+	"migrate.err":               "迁移失败: %v",
+	"migrate.notice":            "数据在旧位置（%s）。运行 xylem migrate-data 查看对照，加 --apply 执行迁移。",
+
 	// command help
 	"cmd.short":            "Xylem Gateway：AI 路由网关 + Agent 接入工具",
-	"cmd.long":             "Xylem Gateway 单二进制工具。\n\n  开发:  xylem serve [--addr :10178]（前台，不写状态）\n  网关:  xylem gateway [--addr :10178]（后台，打印地址、pid、日志路径后返回）\n  容器:  xylem docker [--port 10178]（docker run -d，命令返回）\n  更新:  xylem update [gateway] [vX.Y.Z]（同 upgrade。无参数时有更新才重启；写了 gateway 时，已是最新也重启仍在运行的网关。比当前旧的版本直接拒绝。读不到命令行时不杀进程。version --check 不重启）\n  接入:  xylem setup --agent claude|codex|opencode|omp [--model auto] [--dry-run] [--yes]\n  查看:  xylem status / xylem agents\n  交互:  xylem tui（选择 Agent 与模型；--gateway 指定一次会记住，地址框可以粘贴）\n  语言:  xylem lang [zh|en]",
+	"cmd.long":             "Xylem Gateway 单二进制工具。\n\n  开发:  xylem serve [--addr :10178]（前台，不写状态）\n  网关:  xylem gateway [--addr :10178]（开发机自用：后台启动，打印地址、pid、日志路径后返回；正式部署用 make deploy）\n  容器:  xylem docker [--port 10178]（开发机自用：docker run -d，命令返回；正式部署用 make deploy）\n  更新:  xylem update [gateway] [vX.Y.Z]（同 upgrade。无参数时有更新才重启；写了 gateway 时，已是最新也重启仍在运行的网关。比当前旧的版本直接拒绝。读不到命令行时不杀进程。version --check 不重启）\n  接入:  xylem setup --agent claude|codex|opencode|omp [--model auto] [--dry-run] [--yes]\n  查看:  xylem status / xylem agents\n  交互:  xylem tui（选择 Agent 与模型；--gateway 指定一次会记住，地址框可以粘贴）\n  迁移:  xylem migrate-data [--apply]（旧 ~/.xylem 分拣到客户端/服务端两个根）\n  语言:  xylem lang [zh|en]",
 	"cmd.serve.short":      "前台启动网关，不写状态（默认监听 :10178）",
 	"cmd.serve.addr":       "监听地址，如 :10178 或 127.0.0.1:8080",
-	"cmd.gateway.short":    "后台启动本机网关，打印地址、pid 和日志路径后返回",
-	"cmd.docker.short":     "用本地镜像在 Docker 中启动网关",
+	"cmd.gateway.short":    "后台启动本机网关（开发机自用；正式部署用 make deploy）",
+	"cmd.docker.short":     "用本地镜像在 Docker 中启动网关（开发机自用；正式部署用 make deploy）",
 	"cmd.docker.port":      "宿主端口，默认 10178；容器内仍监听 10178",
 	"cmd.docker.image":     "本地镜像标签，默认 xylem-gateway:stable，不推送",
 	"cmd.docker.data":      "数据目录，挂到容器内 /home/xylem/.xylem",
@@ -343,6 +365,7 @@ var zhMessages = map[string]string{
 	"cmd.version.short":    "打印版本号；--check 只检查，不升级也不重启",
 	"cmd.upgrade.short":    "同 update。gateway 与版本号可换顺序",
 	"cmd.update.short":     "升级二进制。gateway 在已是最新时仍重启仍在运行的网关，也可指定版本",
+	"cmd.migrate.short":    "把旧 ~/.xylem 里的文件分拣到客户端目录与服务端目录（默认 dry-run）",
 	"cmd.update.long": `与 upgrade 相同。gateway 和版本号可以任意顺序。
 
 不带参数：有更新才下载并替换二进制，然后重启状态对得上、且仍在运行的网关。已是最新就停止，不重启。
@@ -352,7 +375,7 @@ gateway：先把二进制升到最新（已是最新就不再下载），再重�
 版本号只接受 2.10.2 或 v2.10.2 这种三段版本。比当前新才下载替换。比当前旧就拒绝，不下载，不重启。指定了 gateway 且目标就是当前版本时，不下载，仍重启已记录且仍在运行的网关。
 
 没有状态、对不上，或网关没在跑：只处理二进制，并说明要手动重启。不会把网关拉起来，也不会停止或删除别的容器。
-这些名字会被拒绝：xylem-gateway-gateway-1、xylem-gateway-surrealdb-1、xylem-kq-db。
+这些名字会被拒绝：xylem-gateway-gateway-1、xylem-kq-db。
 Windows 上读不到进程命令行时，不按 pid 结束进程，只升级二进制并说明要手动重启。
 xylem version --check 只检查，不升级，也不重启。`,
 	"cmd.lang.short": "查看或设置界面语言（zh / en）",
@@ -575,8 +598,8 @@ var enMessages = map[string]string{
 
 	// superagent (xylem agent init)
 	"cmd.agent.short":            "superagent: a zero-key agent that holds only a gateway token",
-	"cmd.agent.init.short":       "device-code login, then write ~/.xylem/agent.yaml (no vendor keys)",
-	"cmd.agent.init.long":        "request a device code → approve in the browser → poll for the token → write ~/.xylem/agent.yaml (0600).\nagent.yaml holds only the gateway address and the gateway-issued device token; loading a file that carries a vendor key field is an error.\nAn existing file is never overwritten without --force.",
+	"cmd.agent.init.short":       "device-code login, then write ~/.xylem/tui/agent.yaml (no vendor keys)",
+	"cmd.agent.init.long":        "request a device code → approve in the browser → poll for the token → write ~/.xylem/tui/agent.yaml (0600).\nagent.yaml holds only the gateway address and the gateway-issued device token; loading a file that carries a vendor key field is an error.\nAn existing file is never overwritten without --force.",
 	"agent.init.flag_gateway":    "gateway base URL, default http://127.0.0.1:10178",
 	"agent.init.flag_model":      "default model; empty leaves the choice to the gateway",
 	"agent.init.flag_force":      "overwrite an existing agent.yaml",
@@ -600,12 +623,34 @@ var enMessages = map[string]string{
 	"agent.parse_failed":         "failed to parse %s: %v",
 	"agent.incomplete":           "%s is missing gateway or token",
 
+	// migrate-data
+	"migrate.flag_apply":        "actually write to disk (the default prints the before/after table only)",
+	"migrate.usage":             "usage: xylem migrate-data [--apply]",
+	"migrate.roots":             "legacy: %s\nclient: %s\nserver: %s",
+	"migrate.table_header":      "%-24s %-46s %s\n",
+	"migrate.col_action":        "ACTION",
+	"migrate.col_file":          "FILE",
+	"migrate.col_target":        "TARGET",
+	"migrate.no_target":         "-",
+	"migrate.action.move":       "move",
+	"migrate.action.exists":     "keep (exists)",
+	"migrate.action.inplace":    "in place",
+	"migrate.action.leave":      "leftover",
+	"migrate.dry_summary":       "dry run: %d to move, %d kept because the target exists, %d leftovers not moved. Re-run with --apply to do it.",
+	"migrate.applied":           "moved %d file(s); %d kept because the target exists, %d leftovers untouched.",
+	"migrate.conflict_hint":     "The target already exists (client %s / server %s), so nothing was overwritten; resolve those by hand.",
+	"migrate.leftover_hint":     "Leftover files are not moved; delete them yourself once you have checked them.",
+	"migrate.err_server_legacy": "The server root is still the legacy directory %s: set XYLEM_HOME from the deployment manifest (deploy/env/prod.env) before migrating.",
+	"migrate.err_no_legacy":     "No legacy layout: %s does not exist.",
+	"migrate.err":               "migration failed: %v",
+	"migrate.notice":            "Data is still in the old location (%s). Run xylem migrate-data to see the plan, then --apply to move it.",
+
 	"cmd.short":            "Xylem Gateway: AI routing gateway + agent onboarding",
-	"cmd.long":             "Xylem Gateway single binary.\n\n  dev:      xylem serve [--addr :10178] (foreground, writes no state)\n  gateway:  xylem gateway [--addr :10178] (background; prints address, pid, log path, then returns)\n  docker:   xylem docker [--port 10178] (docker run -d, the command returns)\n  update:   xylem update [gateway] [vX.Y.Z] (same as upgrade. With no arguments a gateway restarts only after an upgrade; with gateway, a still-running recorded gateway restarts even when already current. An older version is refused. If the command line cannot be confirmed, it does not kill the process. version --check does not restart)\n  onboard:  xylem setup --agent claude|codex|opencode|omp [--model auto] [--dry-run] [--yes]\n  inspect:  xylem status / xylem agents\n  interact: xylem tui (pick an agent and model; --gateway remembers the address, and the address box accepts paste)\n  language: xylem lang [zh|en]",
+	"cmd.long":             "Xylem Gateway single binary.\n\n  dev:      xylem serve [--addr :10178] (foreground, writes no state)\n  gateway:  xylem gateway [--addr :10178] (dev machines only: background, prints address, pid, log path; production deploys with make deploy)\n  docker:   xylem docker [--port 10178] (dev machines only: docker run -d; production deploys with make deploy)\n  update:   xylem update [gateway] [vX.Y.Z] (same as upgrade. With no arguments a gateway restarts only after an upgrade; with gateway, a still-running recorded gateway restarts even when already current. An older version is refused. If the command line cannot be confirmed, it does not kill the process. version --check does not restart)\n  onboard:  xylem setup --agent claude|codex|opencode|omp [--model auto] [--dry-run] [--yes]\n  inspect:  xylem status / xylem agents\n  interact: xylem tui (pick an agent and model; --gateway remembers the address, and the address box accepts paste)\n  migrate:  xylem migrate-data [--apply] (sort the old ~/.xylem into the client and server roots)\n  language: xylem lang [zh|en]",
 	"cmd.serve.short":      "run the gateway in the foreground and write no state (listens on :10178 by default)",
 	"cmd.serve.addr":       "listen address, e.g. :10178 or 127.0.0.1:8080",
-	"cmd.gateway.short":    "start the local gateway in the background, print the address, pid and log path, then return",
-	"cmd.docker.short":     "start the gateway in Docker from a local image",
+	"cmd.gateway.short":    "start the local gateway in the background (dev machines only; production deploys with make deploy)",
+	"cmd.docker.short":     "start the gateway in Docker from a local image (dev machines only; production deploys with make deploy)",
 	"cmd.docker.port":      "host port, 10178 by default; the container still listens on 10178",
 	"cmd.docker.image":     "local image tag, xylem-gateway:stable by default, never pushed",
 	"cmd.docker.data":      "data directory, mounted at /home/xylem/.xylem in the container",
@@ -620,6 +665,7 @@ var enMessages = map[string]string{
 	"cmd.version.short":    "print the version; --check only checks, with no upgrade and no restart",
 	"cmd.upgrade.short":    "same as update. gateway and a version may be given in either order",
 	"cmd.update.short":     "upgrade the binary. gateway restarts a still-running recorded gateway even when already current; a version is optional",
+	"cmd.migrate.short":    "sort files from the old ~/.xylem into the client and server roots (dry run by default)",
 	"cmd.update.long": `Same command as upgrade. gateway and the version may be given in either order.
 
 With no arguments: download and replace the binary only when a newer release exists, then restart a recorded gateway that is still running. When this binary is already current, stop without restarting.
@@ -629,7 +675,7 @@ gateway: bring the binary up to the latest release first (skip the download when
 A version must look like 2.10.2 or v2.10.2. It is downloaded only when it is newer than this binary. An older version is refused: nothing is downloaded and nothing is restarted. When gateway is set and the target is already this version, nothing is downloaded and the recorded gateway is still restarted if it is running.
 
 No state, a state that does not match, or a gateway that is not running: only the binary is handled, and the command says to restart manually. The gateway is not started, and other containers are not stopped or deleted.
-These names are refused: xylem-gateway-gateway-1, xylem-gateway-surrealdb-1, xylem-kq-db.
+These names are refused: xylem-gateway-gateway-1, xylem-kq-db.
 On Windows, when the process command line cannot be read, the command does not kill by pid. It upgrades the binary and says to restart manually.
 xylem version --check only checks. It does not upgrade and it does not restart.`,
 	"cmd.lang.short": "show or set the UI language (zh / en)",

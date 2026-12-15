@@ -12,6 +12,26 @@ bumps, CI, docs and refactors wait for the next version). See `docs/dev/release.
 
 ## [Unreleased]
 
+### Added
+- **One deployment path: `make deploy`.** It reads `deploy/env/<env>.env`, builds, tags both `<version>` and `stable`, runs `compose up -d`, waits for `/health`, checks the three rules, then records the image in `<XYLEM_HOME>/.last-good`. Any failure rolls back to `.last-good` automatically and explains why. `FRESH=1` skips rollback for a first install and `SKIP_BUILD=1` is for troubleshooting; the path and checks stay the same. `make stable-docker` / `make dev-docker` remain as old names for the same path.
+- **One manifest: `deploy/env/prod.env` and `deploy/env/dev.env`.** Each pins `HOST_UID`, `HOST_GID`, `XYLEM_PORT`, `XYLEM_HOME`, `XYLEM_IMAGE`, `COMPOSE_PROJECT_NAME` (prod 1001/1001/10178/`/data/xylem/prod`/`xylem-gateway:stable`/`xylem-gateway`, dev 1001/1001/10179/`/data/xylem/dev`/`xylem-gateway:dev`/`xylem-verify`). Both compose and the Makefile read them, and a missing value fails. New `make bootstrap-dirs` creates the directories once with the right owner.
+- **Three startup rules.** The container entrypoint checks that the mounted data directory is owned by `HOST_UID` and that `xylem version` matches the version stamped at build time, printing both values and exiting on a mismatch. `make deploy` additionally checks that the port holder belongs to this environment's compose project, and that container version == version tag == `xylem.version` label while `xylem.git-sha` equals the HEAD it was built from.
+- **Client and server state live in two data roots.** `ClientDir()` defaults to `~/.xylem/tui` (`XYLEM_CLIENT_DIR` overrides; the pre-split `XYLEM_CONFIG_DIR` only moves this root) and holds `credentials.json`, `tui-gateway`, `agent.yaml`, `models.json`. `ServerDir()` takes `XYLEM_HOME` from the deployment manifest (`XYLEM_SERVER_DIR` overrides) and holds `config.json`, `stats.jsonl`, `cooldown.json`, `auth_tokens.json`. An unwritable client directory does not affect the server; with an unwritable server directory, read-only commands still work.
+- **`xylem migrate-data [--apply]`.** Dry run by default: it prints a source → target → action table and touches nothing. `--apply` moves. Existing targets are never overwritten, and files such as `trajectory.jsonl` or `config.json.bak-*` are only listed. Idempotent and safe to re-run.
+- **The old layout is still readable.** When the new location is missing, reads fall back to the old `~/.xylem` root (read-only); writes always go to the new location. Startup prints one line to run `xylem migrate-data`.
+
+### Changed
+- **Production data no longer lives in anyone's home directory.** prod uses `/data/xylem/prod`, dev uses `/data/xylem/dev`; `make dev` / `make tui` / `make status` / `make stable` follow, ports stay 10179 / 10178.
+- **`xylem gateway` / `xylem docker` are documented as dev-machine only.** `--help`, `cmd.long` and `docs/guide/cli.md` say production deploys with `make deploy`; both commands still work with the host uid and `XYLEM_HOME`/`XYLEM_PORT`.
+- **The image version is stamped correctly.** The Dockerfile `-ldflags` now targets `internal/version.Version` (it pointed at a symbol that does not exist), so `xylem version` in the container matches the tag.
+- **Containers name both roots.** `XYLEM_HOME` (server root) and `XYLEM_CLIENT_DIR` are set in compose and by `xylem docker`, so the client root no longer falls inside the mount.
+- **`make deploy` shows its own evidence.** It ends by printing the env file, image tag, git sha, data directory and owner; a deployment trusts the release image and the manifest only, never the compose file or code version lying in a working directory.
+
+### Removed
+- **Bare `docker compose up` is retired.** Compose no longer carries guessable fallbacks such as `${HOST_UID:-1000}` or `${XYLEM_HOME:-${HOME}/.xylem}`; without an env file it fails outright. `.env.example` and `docker-compose.verify.yml` are deleted.
+- **`chown … || true` is retired.** A wrong owner now stops the container instead of being "fixed up" and left running.
+- **SurrealDB leftovers are gone.** The `XYLEM_SURREAL_*` documentation, the `xylem-gateway-surrealdb-1` protected container name, and `docs/design/superagent-kb.md` (a retired design that depended on SurrealDB) are deleted. The statistics projection was retired in 2.10.1; re-enabling it requires a separately run database and explicit configuration — there is no default endpoint.
+
 ## [2.10.2] - 2026-12-15
 
 ### Added

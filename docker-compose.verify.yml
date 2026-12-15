@@ -1,4 +1,0 @@
-# 验证实例覆盖层：只能叠加在 docker-compose.yml 之上使用
-#   docker compose -p xylem-verify -f docker-compose.yml -f docker-compose.verify.yml up -d
-# 端口和数据目录由 XYLEM_PORT / XYLEM_HOME 决定，这里不再另起服务。
-services: {}

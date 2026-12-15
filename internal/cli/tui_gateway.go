@@ -7,7 +7,6 @@ import (
 	"errors"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 	"unicode"
 
@@ -20,10 +19,9 @@ import (
 // It stays out of config.json and credentials.json.
 const tuiGatewayFile = "tui-gateway"
 
-// TUIGatewayPath is <config dir>/tui-gateway.
-// The directory is XYLEM_CONFIG_DIR, then XYLEM_HOME, then ~/.xylem.
+// TUIGatewayPath is <client dir>/tui-gateway.
 func TUIGatewayPath() string {
-	return filepath.Join(core.ConfigDir(), tuiGatewayFile)
+	return core.ClientPath(tuiGatewayFile)
 }
 
 // ResolveTUIGateway chooses the address for this `xylem tui` run.
@@ -71,7 +69,7 @@ func saveTUIGateway(url string) error {
 }
 
 func loadTUIGateway() (string, bool) {
-	b, err := os.ReadFile(TUIGatewayPath())
+	b, _, err := core.ReadClientFile(tuiGatewayFile)
 	if err != nil {
 		return "", false
 	}

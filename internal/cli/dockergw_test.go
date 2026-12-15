@@ -115,7 +115,7 @@ func TestDockerProtectedName(t *testing.T) {
 		t.Fatalf("docker %v", args)
 		return nil, nil
 	}
-	for _, name := range []string{"xylem-gateway-gateway-1", "xylem-gateway-surrealdb-1", "xylem-kq-db"} {
+	for _, name := range []string{"xylem-gateway-gateway-1", "xylem-kq-db"} {
 		if code := StartDocker(DockerOptions{
 			Port: 19991, Image: "xylem-gateway:test", DataDir: t.TempDir(), Name: name, DryRun: true,
 		}); code == 0 {
@@ -125,7 +125,7 @@ func TestDockerProtectedName(t *testing.T) {
 }
 
 func TestDockerCombinedRefusesProtected(t *testing.T) {
-	for _, name := range []string{"xylem-gateway-gateway-1", "xylem-gateway-surrealdb-1", "xylem-kq-db"} {
+	for _, name := range []string{"xylem-gateway-gateway-1", "xylem-kq-db"} {
 		for _, sub := range []string{"stop", "rm", "kill"} {
 			if _, err := defaultDockerCombined(sub, name); err == nil {
 				t.Fatalf("%s %s was allowed", sub, name)
@@ -185,7 +185,8 @@ func TestDockerStartWritesStateWithoutMutatingOthers(t *testing.T) {
 		"--restart\nunless-stopped",
 		"--label\nxylem.gateway=1",
 		"-e\nHOME=/home/xylem",
-		"-e\nXYLEM_CONFIG_DIR=/home/xylem/.xylem",
+		"-e\nXYLEM_HOME=/home/xylem/.xylem",
+		"-e\nXYLEM_CLIENT_DIR=/home/xylem/client",
 		"-p\n19991:10178",
 		"-v\n" + data + ":/home/xylem/.xylem",
 		"--user\n",
@@ -201,9 +202,8 @@ func TestDockerStartWritesStateWithoutMutatingOthers(t *testing.T) {
 	// and is the restart policy, not a docker stop.
 	banned := map[string]bool{
 		"stop": true, "rm": true, "kill": true,
-		"xylem-gateway-gateway-1":   true,
-		"xylem-gateway-surrealdb-1": true,
-		"xylem-kq-db":               true,
+		"xylem-gateway-gateway-1": true,
+		"xylem-kq-db":             true,
 	}
 	for _, arg := range runArgs {
 		if banned[arg] {

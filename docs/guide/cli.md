@@ -8,11 +8,12 @@
 
 ```text
 xylem serve [--addr :10178]              前台启动网关，不写状态（开发用，默认 :10178）
-xylem gateway [--addr :10178]            后台启动同一个网关；打印地址、pid、日志路径后返回
-xylem docker [--port 10178]              用本地镜像 docker run -d 启动网关（xylem gateway docker 相同），命令返回
-xylem login [--gateway URL]              设备码登录：浏览器确认后 token 存到 ~/.xylem/credentials.json
+xylem gateway [--addr :10178]            后台启动同一个网关；打印地址、pid、日志路径后返回（开发机自用）
+xylem docker [--port 10178]              用本地镜像 docker run -d 启动网关（开发机自用；xylem gateway docker 相同）
+xylem login [--gateway URL]              设备码登录：浏览器确认后 token 存到 ~/.xylem/tui/credentials.json
 xylem agent init [--gateway URL] [--model M] [--force] [--timeout 5m] [--no-browser]
-                                         superagent 装机：设备码登录后写 ~/.xylem/agent.yaml（只含网关地址 + 令牌）
+                                         superagent 装机：设备码登录后写 ~/.xylem/tui/agent.yaml（只含网关地址 + 令牌）
+xylem migrate-data [--apply]             把旧 ~/.xylem 的文件分拣到客户端/服务端两个根（默认 dry-run）
 xylem tui [--gateway URL]                交互式：选 Agent → 选模型 → 预览并写入（无 token 时自动登录；--gateway 指定一次会记住，地址框可以粘贴）
 xylem status                             网关状态、可用模型、各 Agent 当前配置
 xylem agents                             支持的 Agent 与安装检测结果
@@ -29,18 +30,22 @@ xylem upgrade [gateway] [2.10.2|v2.10.2] 同 update
 
 `xylem serve` 在前台跑，不写状态。开发和调试用这条，终端要留着。
 
-`xylem gateway` 启动同一个网关，放到后台。父进程打印监听地址、pid 和日志路径，然后退出。状态文件里的 pid 是正在听端口的那个进程。日志追加到配置目录的 `gateway.log`。配置目录按这个顺序决定：`XYLEM_CONFIG_DIR`、`XYLEM_HOME`、`~/.xylem`。
+`xylem gateway` 启动同一个网关，放到后台。父进程打印监听地址、pid 和日志路径，然后退出。状态文件里的 pid 是正在听端口的那个进程。日志追加到客户端目录的 `gateway.log`。客户端目录按这个顺序决定：`XYLEM_CLIENT_DIR`、`XYLEM_CONFIG_DIR`、`~/.xylem/tui`。
 
 端口已经被占用时，命令会说明是哪个端口并退出。已有进程和容器保持原样。
 
 `xylem docker` 和 `xylem gateway docker` 用本地镜像执行 `docker run -d`，命令会返回。端口被占，或者容器名已经存在，命令就退出。已有容器保持原样。
+
+这两个子命令的定位是**开发机自用**：它们用宿主 uid 和 `XYLEM_HOME` / `XYLEM_PORT` 起一个本地网关，
+不读 `deploy/env/*.env`，也不做正式部署需要的属主 / 端口归属 / 版本一致性校验。
+正式环境一律用 `make deploy`（读清单、三条铁律、失败回滚），见 [`docs/dev/deploy.md`](../dev/deploy.md)。
 
 Windows 上可以后台启动。更新时如果读不到进程的命令行，就不会按 pid 去结束进程，只升级二进制，并说明要手动重启。
 
 ## login
 
 设备码登录（OAuth device flow 形态）：客户端申请设备码，浏览器打开确认页点「允许」，
-网关签发一台设备一个 token，存到 `~/.xylem/credentials.json`（权限 600）。
+网关签发一台设备一个 token，存到 `~/.xylem/tui/credentials.json`（权限 600）。
 
 ```bash
 xylem login                       # 默认连 http://127.0.0.1:10178，自动打开浏览器
@@ -63,7 +68,7 @@ xylem agent init                                  # 默认连 http://127.0.0.1:1
 xylem agent init --gateway http://192.168.1.10:10178 --model xylem-auto-1.1
 ```
 
-流程：申请设备码 → 打印验证 URL 与用户码 → 轮询取 token → 写 `~/.xylem/agent.yaml`（权限 0600）。
+流程：申请设备码 → 打印验证 URL 与用户码 → 轮询取 token → 写 `~/.xylem/tui/agent.yaml`（权限 0600）。
 
 | 参数 | 说明 |
 |---|---|
@@ -91,7 +96,7 @@ created_at: 2026-12-10T00:10:30Z
 |---|---|
 | `--gateway` | 网关地址。指定一次会记住，下次可省略；再指定就修改。地址框可以粘贴 |
 
-`xylem tui` 把记住的地址写在配置目录的 `tui-gateway`（权限 0600）。配置目录依次是 `XYLEM_CONFIG_DIR`、`XYLEM_HOME`、`~/.xylem`。这个文件不写进 `config.json`，也不写进 `credentials.json`。
+`xylem tui` 把记住的地址写在客户端目录的 `tui-gateway`（权限 0600）。客户端目录依次是 `XYLEM_CLIENT_DIR`、`XYLEM_CONFIG_DIR`、`~/.xylem/tui`。这个文件不写进 `config.json`，也不写进 `credentials.json`。
 
 没写过 `--gateway`、也没有记住的地址时，用 `XYLEM_GATEWAY_URL`，否则 `http://127.0.0.1:10178`。这两种默认不会写入 `tui-gateway`。环境变量不会改掉已经记住的地址。`http://host:10178` 和 `host:10178` 记成同一个地址。空地址，或规范化之后不是 http/https 的地址，不会写入，TUI 也不会打开。
 
@@ -104,7 +109,7 @@ created_at: 2026-12-10T00:10:30Z
 | `--agent` | `claude`、`codex`、`opencode`、`omp`，可逗号分隔同时处理 |
 | `--model` | `auto`、模型名或 `provider:model` |
 | `--gateway` | 网关地址，默认 `http://127.0.0.1:10178` |
-| `--token` | 设备 token；缺省读 `XYLEM_TOKEN` / `XYLEM_API_KEY` / `~/.xylem/credentials.json`，都没有时自动走设备登录 |
+| `--token` | 设备 token；缺省读 `XYLEM_TOKEN` / `XYLEM_API_KEY` / `~/.xylem/tui/credentials.json`，都没有时自动走设备登录 |
 | `--dry-run` | 只打印将要写入的内容 |
 | `--yes` | 不询问确认 |
 
@@ -129,7 +134,7 @@ created_at: 2026-12-10T00:10:30Z
 
 ```bash
 xylem models                    # 列出本地表（空则自动拉一次）
-xylem models sync               # 从 models.dev 拉取 → ~/.xylem/models.json
+xylem models sync               # 从 models.dev 拉取 → ~/.xylem/tui/models.json
 xylem models sync --from URL    # 指定其他来源（自建分发 / 固定快照）
 ```
 
@@ -183,18 +188,38 @@ xylem update gateway v2.10.2   # gateway 和版本号可以换顺序。目标就
 - `xylem update gateway` 先把二进制升到最新。已经是最新就不再下载，然后仍然重启状态文件里那个仍在运行的网关，让它用上当前二进制。本机走后台启动；容器重建本地镜像，只替换带 `xylem.gateway=1` 的那个容器
 - 版本号只接受 `2.10.2` 或 `v2.10.2` 这种三段版本，可以和 `gateway` 换顺序。比当前新才下载替换。比当前旧就拒绝，不下载，不重启。指定了 `gateway` 且目标就是当前版本时，不下载，仍重启已记录且仍在运行的网关
 - 没有状态，对不上，或没在跑：只处理二进制，不动网关，并说明需要手动重启。不会为了升级把没在跑的网关拉起来，也不会停止或删除别的容器
-- 这三个名字会被拒绝：`xylem-gateway-gateway-1`、`xylem-gateway-surrealdb-1`、`xylem-kq-db`
+- 这两个名字会被拒绝：`xylem-gateway-gateway-1`、`xylem-kq-db`
 - Windows 上读不到进程命令行，就不能确认 pid 是不是这个网关，所以不按 pid 结束进程。本机网关只升级二进制，并说明要手动重启。后台启动本身在 Windows 上仍然会做
 - `xylem version --check` 不升级，也不重启
 - 未知参数直接失败
 - `XYLEM_NO_UPDATE_CHECK=1` 可完全关闭 `xylem version` 的检查
 - 安装脚本的位置词 `update`（`scripts/install.sh`、`scripts/install.ps1`）可以和版本号、`gateway` 组合，例如 `update`、`update v2.10.2`、`update gateway`。不带 `gateway`、`docker`、`update` 时仍只装 CLI。`update` 表示装好对应版本的 CLI 之后执行 `xylem update gateway`；已经指定版本就把版本传进去。脚本自己不停止容器。`update` 不能和 `docker` 一起用。`XYLEM_INSTALL_DRY_RUN=1` 仍在下载和 docker 之前退出，并打印模式
 
+## 数据目录与 migrate-data
+
+CLI 写两类文件，按归属分成两个根，互不读对方的文件：
+
+| 根 | 位置 | 文件 |
+|---|---|---|
+| 客户端 | `~/.xylem/tui`（`XYLEM_CLIENT_DIR`；旧覆盖 `XYLEM_CONFIG_DIR` 仍作用于它） | `credentials.json`、`tui-gateway`、`agent.yaml`、`models.json` |
+| 服务端 | 部署清单的 `XYLEM_HOME`（`XYLEM_SERVER_DIR` 可覆盖） | `config.json`、`stats.jsonl`、`cooldown.json`、`auth_tokens.json` |
+
+- 客户端目录不可写不影响服务端；服务端目录不可写时，只读命令照常能跑。
+- 旧布局（文件都在 `~/.xylem` 根下）仍可读：新位置没有时回退读旧位置（只读），写入只写新位置；
+  启动时会提示运行 `xylem migrate-data`。
+
+```bash
+xylem migrate-data            # dry-run：打印 源 → 目标 → 动作 对照表，不动磁盘
+xylem migrate-data --apply    # 实际搬移；同名不覆盖，trajectory.jsonl / config.json.bak-* 只列出
+```
+
+迁移幂等，可重复跑。割接顺序（迁移 → 部署）见 [`docs/dev/deploy.md`](../dev/deploy.md)。
+
 ## 语言
 
 ```bash
 xylem lang          # 显示当前语言与来源
-xylem lang en       # 写入 ~/.xylem/config.json
+xylem lang en       # 写入服务端配置目录的 config.json（清单的 XYLEM_HOME）
 xylem --lang en status   # 只对本次命令生效
 ```
 
@@ -204,8 +229,8 @@ xylem --lang en status   # 只对本次命令生效
 
 网关地址：`--gateway` > `XYLEM_GATEWAY_URL` > `http://127.0.0.1:10178`
 
-`xylem tui` 例外：`--gateway` > 已记住的地址（配置目录里的 `tui-gateway`）> `XYLEM_GATEWAY_URL` > `http://127.0.0.1:10178`。指定一次会记住，下次可省略，再指定就修改。环境变量不覆盖已记住的地址。地址框可以粘贴。
+`xylem tui` 例外：`--gateway` > 已记住的地址（客户端目录里的 `tui-gateway`）> `XYLEM_GATEWAY_URL` > `http://127.0.0.1:10178`。指定一次会记住，下次可省略，再指定就修改。环境变量不覆盖已记住的地址。地址框可以粘贴。
 
-设备 token：`--token` > `XYLEM_TOKEN` > `XYLEM_API_KEY` > `~/.xylem/credentials.json`
+设备 token：`--token` > `XYLEM_TOKEN` > `XYLEM_API_KEY` > `~/.xylem/tui/credentials.json`
 
 本机（`127.0.0.1`）访问网关不需要 token；`XYLEM_AUTH_REQUIRE_LOCAL=1` 可强制本机也校验。

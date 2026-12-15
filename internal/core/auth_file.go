@@ -8,22 +8,21 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/eomecon/xylem/internal/fsx"
 )
 
-// Device tokens live in the config directory so a restart keeps devices
-// logged in without a database. Only the token hash is stored; the raw
+// Device tokens are server state and live in ServerDir() so a restart keeps
+// devices logged in without a database. Only the token hash is stored; the raw
 // value is returned once, at issue time. The file mode is 0600.
 
 const deviceTokenFileName = "auth_tokens.json"
 
-// DeviceTokenPath is <config dir>/auth_tokens.json.
+// DeviceTokenPath is <server dir>/auth_tokens.json.
 func DeviceTokenPath() string {
-	return filepath.Join(ConfigDir(), deviceTokenFileName)
+	return ServerPath(deviceTokenFileName)
 }
 
 // deviceTokenRecord is the on-disk shape. AuthToken.Hash is json:"-" so the
