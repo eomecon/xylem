@@ -12,6 +12,8 @@ bumps, CI, docs and refactors wait for the next version). See `docs/dev/release.
 
 ## [Unreleased]
 
+## [2.10.2] - 2026-12-15
+
 ### Added
 - **The CLI can start the gateway in the background.** `xylem gateway [--addr :10178]` starts the same server as `xylem serve`, detaches it, then prints the listen address, the child pid and the log path and returns. The process it started is recorded in `gateway-run.json` in the config directory, and output is appended to `gateway.log` (mode 0600). If the port is taken, the command exits with an error and does not signal any other process. `xylem serve` still runs in the foreground and writes no run state.
 - **`xylem docker` starts from a local image.** `xylem docker` and `xylem gateway docker` run `docker run -d` and return. The container is named `xylem-gateway` and labeled `xylem.gateway=1`. If the port is taken or that name already exists, the command exits without stopping or removing anything. The names `xylem-gateway-gateway-1`, `xylem-gateway-surrealdb-1` and `xylem-kq-db` are refused.

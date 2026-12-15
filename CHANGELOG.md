@@ -12,6 +12,8 @@
 
 ## [未发布]
 
+## [2.10.2] - 2026-12-15
+
 ### 新增
 - **命令行可以在后台启动网关**：`xylem gateway [--addr :10178]` 启动和 `xylem serve` 相同的网关，放到后台后打印监听地址、子进程 pid 和日志路径并返回。这次拉起的进程记在配置目录的 `gateway-run.json`，日志追加到 `gateway.log`（权限 0600）。端口已被占用就报错退出，不向别的进程发信号。`xylem serve` 仍在前台跑，不写这份状态。
 - **`xylem docker` 用本地镜像启动**：`xylem docker` 与 `xylem gateway docker` 执行 `docker run -d` 后返回。容器名 `xylem-gateway`，带标签 `xylem.gateway=1`。端口被占用或同名容器已在就退出，不停止、不删除已有容器。`xylem-gateway-gateway-1`、`xylem-gateway-surrealdb-1`、`xylem-kq-db` 这三个名字会被拒绝。
