@@ -730,6 +730,54 @@ func TestUpdateProviderNotFound(t *testing.T) {
 	}
 }
 
+// TestTestProviderChoosesModel proves an explicit model= is the one probed,
+// including a disabled model, and that the default stays the first enabled
+// model. An unknown name is rejected.
+func TestTestProviderChoosesModel(t *testing.T) {
+	t.Setenv("XYLEM_COOLDOWN", filepath.Join(t.TempDir(), "cooldown.json"))
+	t.Setenv("XYLEM_STATS", filepath.Join(t.TempDir(), "stats.jsonl"))
+	up := newFakeUpstream(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	cfg := `{"providers":[{"name":"openai-gpt","api_type":"openai","base_url":"` + up.srv.URL + `","models":[` +
+		`{"name":"old-model","enabled":false},` +
+		`{"name":"gpt-4o-mini","display":"mini"}]}]}`
+	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	initRegistry(t, path)
+
+	w := doParam(t, TestProvider, "POST", "/api/providers/openai-gpt/test", "openai-gpt", "")
+	if w.Code != 200 {
+		t.Fatalf("default: want 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var result map[string]any
+	decode(t, w, &result)
+	if result["ok"] != true || result["model"] != "gpt-4o-mini" {
+		t.Fatalf("default should probe the first enabled model, got %+v", result)
+	}
+	if up.lastBody["model"] != "gpt-4o-mini" {
+		t.Fatalf("upstream got model %v", up.lastBody["model"])
+	}
+
+	w = doParam(t, TestProvider, "POST", "/api/providers/openai-gpt/test?model=old-model", "openai-gpt", "")
+	if w.Code != 200 {
+		t.Fatalf("explicit: want 200, got %d: %s", w.Code, w.Body.String())
+	}
+	decode(t, w, &result)
+	if result["ok"] != true || result["model"] != "old-model" {
+		t.Fatalf("explicit model was not used: %+v", result)
+	}
+	if up.lastBody["model"] != "old-model" {
+		t.Fatalf("upstream got model %v, want old-model", up.lastBody["model"])
+	}
+
+	w = doParam(t, TestProvider, "POST", "/api/providers/openai-gpt/test?model=missing", "openai-gpt", "")
+	if w.Code != 400 {
+		t.Fatalf("unknown model: want 400, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
 // TestTestProvider proves the test endpoint returns success for a working provider.
 func TestTestProvider(t *testing.T) {
 	t.Setenv("XYLEM_COOLDOWN", filepath.Join(t.TempDir(), "cooldown.json"))

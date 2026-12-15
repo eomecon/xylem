@@ -260,6 +260,7 @@ func RecordStreamRequest(req *ChatRequest, res *StreamResult, err error, d time.
 			l.Requested = "auto"
 		}
 		l.Intent = req.Intent
+		l.SessionHeader = req.SessionHeader
 	}
 	if res != nil {
 		if res.Route != nil {

@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -62,5 +63,15 @@ func TestHermesApplyDryRun(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".env")); !os.IsNotExist(err) {
 		t.Fatal("dry-run must not write .env")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "config.yaml")); !os.IsNotExist(err) {
+		t.Fatal("dry-run must not write config.yaml")
+	}
+	blob := res.Content + "\n" + strings.Join(res.Changes, "\n")
+	if !strings.Contains(blob, "session_affinity_header") || !strings.Contains(blob, "x-opencode-session") {
+		t.Fatalf("session affinity missing from preview/changes:\n%s", blob)
+	}
+	if !strings.Contains(res.Verify, "hermes gateway restart") {
+		t.Fatalf("restart hint missing: %q", res.Verify)
 	}
 }

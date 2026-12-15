@@ -120,12 +120,11 @@ func hermesApply(opts ApplyOptions) (*ApplyResult, error) {
 	// extra_headers override, so requests reach the gateway tagged as
 	// hermes-agent and the console/stats can attribute them.
 	//
-	// session_affinity_header pins every request from one conversation to the
-	// same upstream backend via x-opencode-session, so the gateway's prefix
-	// cache stays warm across turns. Without it the gateway falls back to a
-	// feature hash that concurrent auxiliary calls (compression, titles,
-	// approval checks) share with the main turn, polluting the cache and
-	// dropping the token hit rate from ~97% to ~72%.
+	// session_affinity_header makes Hermes send a stable x-opencode-session for
+	// one conversation. The gateway forwards that header as-is, so OpenCode can
+	// keep the prefix cache warm across turns. Without it the gateway mints a
+	// fresh random x-opencode-session on every request, the upstream treats
+	// each call as a new session, and the prefix cache does not stick.
 	sets := [][2]string{
 		{"providers.xylem.api", baseURL},
 		{"providers.xylem.key_env", "XYLEM_GATEWAY_KEY"},
@@ -152,6 +151,7 @@ func hermesApply(opts ApplyOptions) (*ApplyResult, error) {
 		"model.provider = xylem",
 		"providers.xylem.api = "+baseURL,
 		"providers.xylem.extra_headers.User-Agent = hermes-agent",
+		"providers.xylem.session_affinity_header = x-opencode-session",
 		"model.api_mode = chat_completions")
 	if opts.APIKey != "" {
 		changes = append(changes, "providers.xylem.key_env = XYLEM_GATEWAY_KEY", i18n.Tf("agents.hermes_env", hermesEnvPath()))
@@ -169,7 +169,7 @@ func hermesApply(opts ApplyOptions) (*ApplyResult, error) {
 		Path:    configPath,
 		Changes: changes,
 		Content: preview.String(),
-		Verify:  i18n.T("verify.hermes"),
+		Verify:  i18n.T("verify.hermes") + "\n" + i18n.T("verify.hermes_restart"),
 	}
 	if opts.DryRun {
 		return res, nil

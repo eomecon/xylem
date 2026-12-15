@@ -28,6 +28,8 @@ func resetStatsForTestWithTruncate(truncate bool) {
 	statsIntent = map[string]int64{}
 	intentStats = map[string]*IntentStat{}
 	statsRecent = nil
+	cacheByProv = map[string]*cacheAcc{}
+	cacheByModel = map[string]*cacheAcc{}
 	fallbacks = newFallbackAgg()
 	usageMu.Lock()
 	usageCounts = newUsageBucket()

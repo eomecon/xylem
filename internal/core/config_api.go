@@ -403,7 +403,12 @@ type TestProviderResult struct {
 // TestProvider sends a minimal request to the named provider to verify
 // connectivity. It does NOT update health or cooldown statistics, so a test
 // failure does not affect routing.
-func TestProvider(name string) (*TestProviderResult, error) {
+//
+// model, when set, is the configured model to probe. An empty model keeps the
+// old behavior: the first enabled model on the provider. A name that is not
+// configured on this provider is rejected. An explicit name is tested even
+// when that model is disabled, so a switched-off model can still be checked.
+func TestProvider(name, model string) (*TestProviderResult, error) {
 	reg := CurrentRegistry()
 	if reg == nil {
 		return nil, errors.New("model registry is not configured")
@@ -418,17 +423,30 @@ func TestProvider(name string) (*TestProviderResult, error) {
 		reg.mu.RUnlock()
 		return nil, &BadRequestError{Message: "provider has no models"}
 	}
-	// Pick the first enabled model.
-	modelName := ""
-	for _, m := range p.Models {
-		if m.Enabled == nil || *m.Enabled {
-			modelName = m.Name
-			break
+	modelName := strings.TrimSpace(model)
+	if modelName != "" {
+		found := false
+		for _, m := range p.Models {
+			if m.Name == modelName {
+				found = true
+				break
+			}
 		}
-	}
-	if modelName == "" {
-		reg.mu.RUnlock()
-		return nil, &BadRequestError{Message: "provider has no enabled models"}
+		if !found {
+			reg.mu.RUnlock()
+			return nil, &BadRequestError{Message: "model not found: " + modelName}
+		}
+	} else {
+		for _, m := range p.Models {
+			if m.Enabled == nil || *m.Enabled {
+				modelName = m.Name
+				break
+			}
+		}
+		if modelName == "" {
+			reg.mu.RUnlock()
+			return nil, &BadRequestError{Message: "provider has no enabled models"}
+		}
 	}
 	client := reg.Clients[name]
 	accounts := p.Accounts

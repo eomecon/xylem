@@ -82,6 +82,7 @@ const EN = {
   "缓存读 tokens": "Cached tokens",
   "总输入 tokens": "Total input tokens",
   "暂无缓存数据": "No cache data yet",
+  "说明": "Note",
   "时间": "Time",
   "客户端": "Client",
   "入口": "Entry",
@@ -131,7 +132,7 @@ const EN = {
   "为厂商追加一个模型": "Append a model to a provider",
   "模型名称": "Model name",
   "高级选项（可选）": "Advanced (optional)",
-  "窗口、输出与图像能力按模型名称自动补全，无需填写": "Window, output and image support are filled in from the model table by name — nothing to enter here",
+  "从列表选择，或直接填写模型名称。窗口、输出与图像能力按名称自动补全。": "Pick from the list, or type a model name. Window, output and image support are filled in from the model table by name.",
   "留空则用模型表里的名字": "leave empty to use the name from the model table",
   "质量分（0–1）": "Quality (0–1)",
   "成本（$/1K tokens）": "Cost ($/1K tokens)",
@@ -312,6 +313,10 @@ const EN = {
 
   // drawer / modal
   "测试连接": "Test connection",
+  "测试模型": "Model to test",
+  "等效 curl": "Equivalent curl",
+  "命令里的密钥默认是 $API_KEY。点「显示」后，才会把当前填写的密钥写进去。已保存的密钥不会读出来。": "The command uses $API_KEY until you click Show, which writes the key currently in the field. A saved key is never read back.",
+  "（已停用）": " (disabled)",
   "手动输入模型名称": "Enter the model name",
   "选择内置厂商会自动填充，也可以手填自定义地址。": "Choosing a built-in provider fills the form; a custom URL works too.",
   "请求上游时的默认鉴权。同一厂商有多个账号时在下方添加，失败会自动切换。": "Default credential for upstream calls. Add more accounts below for one provider; a failure switches to the next.",
@@ -665,6 +670,7 @@ function applyPreset() {
     $("pKeyLink").hidden = true;
     $("pKeyLink").removeAttribute("href");
   }
+  renderTestCurl();
 }
 
 let editingProvider = null; // null = add mode, string = editing provider name
@@ -684,8 +690,9 @@ function openDrawer() {
   $("pTimeout").value = "60000";
   $("pApiKey").value = "";
   resetAccountsEditor();
-  $("testResult").textContent = "";
-  $("testResult").className = "test-result";
+  showTestResult("", "");
+  $("testCurlField").dataset.session = "";
+  fillTestModels(null);
   $("drawerBackdrop").classList.add("show");
   $("pName").focus();
 }
@@ -712,9 +719,79 @@ function openEditDrawer(name) {
     $("accountsList").innerHTML = "";
     p.accounts.forEach(a => addAccountRow(a.name, "", a.weight));
   }
-  $("testResult").textContent = "";
-  $("testResult").className = "test-result";
+  showTestResult("", "");
+  $("testCurlField").dataset.session = "";
+  fillTestModels(p);
   $("drawerBackdrop").classList.add("show");
+}
+
+function fillTestModels(provider) {
+  const sel = $("pTestModel");
+  const field = $("testModelField");
+  sel.innerHTML = "";
+  const models = (provider && provider.models) || [];
+  if (!models.length) {
+    field.hidden = true;
+    renderTestCurl();
+    return;
+  }
+  field.hidden = false;
+  let firstEnabled = "";
+  models.forEach(m => {
+    const opt = document.createElement("option");
+    opt.value = m.name;
+    const off = m.enabled === false;
+    opt.textContent = m.name + (off ? tr("（已停用）") : "");
+    sel.appendChild(opt);
+    if (!off && !firstEnabled) firstEnabled = m.name;
+  });
+  sel.value = firstEnabled || models[0].name;
+  renderTestCurl();
+}
+
+function shellSingle(s) {
+  return "'" + String(s).replace(/'/g, "'\\''") + "'";
+}
+
+// Same body as Test connection: one user message "hi", max_tokens 5.
+// The edit form never loads the saved key, so the command uses $API_KEY
+// unless the key field is currently revealed. OpenCode rejects a call that
+// has no X-Opencode-Session; the gateway adds one, and so does this command.
+function renderTestCurl() {
+  const field = $("testCurlField");
+  const cmd = $("testCurlCmd");
+  const base = $("pBase").value.trim().replace(/\/+$/, "");
+  const model = ($("pTestModel").value || "").trim();
+  if ($("testModelField").hidden || !base || !model) {
+    field.hidden = true;
+    cmd.textContent = "";
+    return;
+  }
+  if (!field.dataset.session) {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    field.dataset.session = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+  }
+  const typed = $("pApiKey").value.trim();
+  const key = $("pApiKey").type === "text" && typed ? typed : "";
+  const anthropic = $("pType").value === "anthropic";
+  const body = anthropic
+    ? { model: model, max_tokens: 5, temperature: 0, messages: [{ role: "user", content: "hi" }] }
+    : { model: model, messages: [{ role: "user", content: "hi" }], max_tokens: 5, temperature: 0 };
+  const url = base + (anthropic ? "/messages" : "/chat/completions");
+  const auth = anthropic
+    ? (key ? shellSingle("X-Api-Key: " + key) : '"X-Api-Key: $API_KEY"')
+    : (key ? shellSingle("Authorization: Bearer " + key) : '"Authorization: Bearer $API_KEY"');
+  const lines = [
+    "curl -sS -X POST " + shellSingle(url) + " \\",
+    "  -H " + shellSingle("Content-Type: application/json") + " \\",
+    "  -H " + auth + " \\",
+    "  -H " + shellSingle("X-Opencode-Session: " + field.dataset.session) + " \\",
+  ];
+  if (anthropic) lines.push("  -H " + shellSingle("Anthropic-Version: 2023-06-01") + " \\");
+  lines.push("  -d " + shellSingle(JSON.stringify(body)));
+  cmd.textContent = lines.join("\n");
+  field.hidden = false;
 }
 
 function closeDrawer() {
@@ -767,26 +844,32 @@ async function submitProvider() {
   }
 }
 
+function showTestResult(text, kind) {
+  const el = $("testResult");
+  el.textContent = text;
+  // Do not use the class "error": .error { display: none } hides every
+  // failure, so the drawer looked like the test returned nothing.
+  el.className = "test-result" + (kind ? " is-" + kind : "");
+  if (text) el.scrollIntoView({ block: "nearest" });
+}
+
 async function testProvider() {
   if (!editingProvider) {
-    $("testResult").textContent = LANG === "zh" ? "请先保存厂商后再测试" : "Save the provider first, then test";
-    $("testResult").className = "test-result error";
+    showTestResult(LANG === "zh" ? "请先保存厂商后再测试" : "Save the provider first, then test", "error");
     return;
   }
-  $("testResult").textContent = LANG === "zh" ? "测试中…" : "testing…";
-  $("testResult").className = "test-result";
+  showTestResult(LANG === "zh" ? "测试中…" : "testing…", "");
   try {
-    const res = await api("/api/providers/" + encodeURIComponent(editingProvider) + "/test", { method: "POST" });
+    const model = $("pTestModel").value;
+    const q = model ? ("?model=" + encodeURIComponent(model)) : "";
+    const res = await api("/api/providers/" + encodeURIComponent(editingProvider) + "/test" + q, { method: "POST" });
     if (res.ok) {
-      $("testResult").textContent = (LANG === "zh" ? "✓ 连接成功" : "✓ connection OK") + " (" + (res.model || "") + ")";
-      $("testResult").className = "test-result success";
+      showTestResult((LANG === "zh" ? "连接成功" : "connection OK") + " (" + (res.model || "") + ")", "ok");
     } else {
-      $("testResult").textContent = (LANG === "zh" ? "✗ 连接失败：" : "✗ failed: ") + (res.error || "unknown");
-      $("testResult").className = "test-result error";
+      showTestResult((LANG === "zh" ? "连接失败：" : "failed: ") + (res.error || "unknown"), "error");
     }
   } catch (e) {
-    $("testResult").textContent = (LANG === "zh" ? "✗ 测试失败：" : "✗ test failed: ") + e.message;
-    $("testResult").className = "test-result error";
+    showTestResult((LANG === "zh" ? "测试失败：" : "test failed: ") + e.message, "error");
   }
 }
 
@@ -810,10 +893,11 @@ async function removeModel(provider, model) {
 
 async function loadUpstreamModels(provider) {
   const sel = $("mNameSel");
+  const manual = $("mName");
   sel.innerHTML = '<option value="">' + tr("手动输入…") + "</option>";
   sel.title = "";
-  $("mName").value = "";
-  $("mName").style.display = "none";
+  manual.value = "";
+  manual.style.display = "";
   try {
     const res = await api("/api/providers/" + encodeURIComponent(provider) + "/models");
     const ids = (res && res.models) || [];
@@ -832,7 +916,7 @@ async function loadUpstreamModels(provider) {
 function openModelModal(provider) {
   modelTargetProvider = provider;
   $("modalSub").textContent = tr("为厂商 ") + provider + tr(" 追加模型");
-  $("mNameSel").value = ""; $("mName").value = ""; $("mName").style.display = "none"; $("mDisplay").value = "";
+  $("mNameSel").value = ""; $("mName").value = ""; $("mName").style.display = ""; $("mDisplay").value = "";
   $("mQuality").value = "0.5"; $("mCost").value = "0.01"; $("mLatency").value = "500";
   const adv = document.querySelector("details.adv");
   if (adv) adv.open = false;
@@ -843,8 +927,9 @@ function openModelModal(provider) {
 }
 
 async function confirmAddModel() {
-  const manual = $("mName");
-  const name = (manual.style.display === "none" ? $("mNameSel").value : manual.value).trim();
+  // The text field is the name that gets saved. A list pick only fills it, so a
+  // name that is not in the provider's /models response can still be added.
+  const name = ($("mName").value.trim() || $("mNameSel").value.trim());
   if (!name || !modelTargetProvider) {
     $("modalError").textContent = tr("模型名称必填");
     $("modalError").classList.add("show");
@@ -1054,11 +1139,16 @@ $("btnCloseDrawer").onclick = closeDrawer;
 $("btnCancelProvider").onclick = closeDrawer;
 $("btnSubmitProvider").onclick = submitProvider;
 $("btnTestProvider").onclick = testProvider;
+$("pTestModel").onchange = renderTestCurl;
+$("pBase").oninput = renderTestCurl;
+$("pType").onchange = renderTestCurl;
+$("pApiKey").oninput = renderTestCurl;
 $("btnToggleKey").onclick = () => {
   const inp = $("pApiKey");
   const show = inp.type === "password";
   inp.type = show ? "text" : "password";
   $("btnToggleKey").textContent = tr(show ? "隐藏" : "显示");
+  renderTestCurl();
 };
 $("drawerBackdrop").onclick = e => { if (e.target === $("drawerBackdrop")) closeDrawer(); };
 $("btnAddAccount").onclick = () => addAccountRow("", "", 1);
@@ -1066,15 +1156,21 @@ $("pPreset").onchange = applyPreset;
 $("mNameSel").onchange = () => {
   const v = $("mNameSel").value;
   const manual = $("mName");
+  manual.style.display = "";
   if (!v) {
-    manual.style.display = "";
     manual.value = "";
     manual.focus();
     return;
   }
-  manual.style.display = "none";
   manual.value = v;
   if (!$("mDisplay").value.trim()) $("mDisplay").value = v;
+};
+$("mName").oninput = () => {
+  const sel = $("mNameSel");
+  const typed = $("mName").value;
+  if (!sel.value || sel.value === typed) return;
+  if ($("mDisplay").value.trim() === sel.value) $("mDisplay").value = "";
+  sel.value = "";
 };
 
 $("btnCancelModel").onclick = () => $("modalBackdrop").classList.remove("show");
@@ -1090,7 +1186,7 @@ function cacheHitClass(rate) {
 function renderCacheTable(rows) {
   if (!rows || !rows.length) return '<div class="muted">' + tr("暂无缓存数据") + '</div>';
   return `<table class="cache-table">
-    <thead><tr><th>${tr("名称")}</th><th class="num">${tr("请求")}</th><th class="num">${tr("命中率")}</th><th class="num">${tr("缓存读 tokens")}</th><th class="num">${tr("总输入 tokens")}</th></tr></thead>
+    <thead><tr><th>${tr("名称")}</th><th class="num">${tr("请求")}</th><th class="num">${tr("命中率")}</th><th class="num">${tr("缓存读 tokens")}</th><th class="num">${tr("总输入 tokens")}</th><th>${tr("说明")}</th></tr></thead>
     <tbody>${rows.map(r => {
       const rate = r.hit_rate || 0;
       const pctStr = Math.round(rate * 100) + "%";
@@ -1100,6 +1196,7 @@ function renderCacheTable(rows) {
         <td class="num ${cacheHitClass(rate)}">${pctStr}</td>
         <td class="num">${fmtNum(r.cached_in)}</td>
         <td class="num">${fmtNum(r.prompt_tokens)}</td>
+        <td>${r.warning_text ? escapeHtml(r.warning_text) : ""}</td>
       </tr>`;
     }).join("")}</tbody>
   </table>`;
@@ -1418,6 +1515,20 @@ function ensureTable(host, thead) {
   return host.querySelector("table");
 }
 
+// First provider warning: a missing session header outranks a low hit rate.
+function firstCacheWarning(rows) {
+  let low = null;
+  for (const r of rows || []) {
+    if (!r || !r.warning) continue;
+    if (r.warning === "session_header") return r;
+    if (r.warning === "low_hit" && !low) low = r;
+  }
+  return low;
+}
+function cacheWarnColor(row) {
+  return (row.recent_hit_rate || 0) < 0.30 ? "#ff8b8e" : "#facc15";
+}
+
 function renderStatCards(s, m) {
   const grid = ensureStatCards();
   setStat(grid, "total", s.total);
@@ -1425,14 +1536,20 @@ function renderStatCards(s, m) {
   setStat(grid, "err", s.err, s.err ? "#ff8b8e" : "");
   setStat(grid, "lat", m.avg ? m.avg.toLocaleString() + " ms" : "–");
   setStat(grid, "tokens", m.tokens.toLocaleString());
-  setStat(grid, "cache", m.inTokens ? m.cacheRate + "%" : "–",
-    m.inTokens && m.cacheRate >= 50 ? "#4ade80" : "");
+  const warn = firstCacheWarning(s.cache_by_provider);
+  if (warn) {
+    setStat(grid, "cache", m.inTokens ? m.cacheRate + "%" : "–", cacheWarnColor(warn));
+    setStatSub(grid, "cache", warn.warning_text || "");
+  } else {
+    setStat(grid, "cache", m.inTokens ? m.cacheRate + "%" : "–",
+      m.inTokens && m.cacheRate >= 50 ? "#4ade80" : "");
+    setStatSub(grid, "cache", LANG === "zh"
+      ? "输入缓存 " + m.cachedIn.toLocaleString() + " / " + m.inTokens.toLocaleString()
+      : "cached " + m.cachedIn.toLocaleString() + " / " + m.inTokens.toLocaleString());
+  }
   setStatSub(grid, "tokens", LANG === "zh"
     ? "最近 " + m.recent.length + " 条合计"
     : "last " + m.recent.length + " requests");
-  setStatSub(grid, "cache", LANG === "zh"
-    ? "输入缓存 " + m.cachedIn.toLocaleString() + " / " + m.inTokens.toLocaleString()
-    : "cached " + m.cachedIn.toLocaleString() + " / " + m.inTokens.toLocaleString());
   const tokensCard = $("tokensCard");
   if (tokensCard) tokensCard.onclick = () => openTokensModal(s);
   const cacheCard = $("cacheCard");
