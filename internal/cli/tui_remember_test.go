@@ -118,6 +118,99 @@ func TestResolveTUIGatewayRejectsIllegal(t *testing.T) {
 	assertNoConfigOrCredentials(t, dir)
 }
 
+// TestResolveTUIGatewayUnwritableConfigWarns proves a config directory that
+// cannot be written (another owner, read-only mount, container) only produces
+// a warning: the address is still returned, the error is nil and the TUI can
+// open.
+func TestResolveTUIGatewayUnwritableConfigWarns(t *testing.T) {
+	dir := isolateTUIConfig(t)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o700) }) // before TempDir removes it
+
+	var buf strings.Builder
+	orig := tuiWarnOut
+	tuiWarnOut = &buf
+	t.Cleanup(func() { tuiWarnOut = orig })
+
+	got, err := ResolveTUIGateway("https://xylem.local.haochang.me", true)
+	if err != nil {
+		t.Fatalf("unwritable config dir failed the run: %v", err)
+	}
+	if got != "https://xylem.local.haochang.me" {
+		t.Fatalf("address = %q", got)
+	}
+	warn := buf.String()
+	if warn == "" {
+		t.Fatal("no warning printed")
+	}
+	if !strings.Contains(warn, "https://xylem.local.haochang.me") {
+		t.Fatalf("warning does not name the address: %q", warn)
+	}
+	if _, ok := readTUIGatewayFile(t); ok {
+		t.Fatal("file was written into a read-only config dir")
+	}
+	// An invalid address is still a hard error, warning or not.
+	if _, err := ResolveTUIGateway("ftp://no.example", true); err == nil {
+		t.Fatal("invalid address accepted")
+	}
+	assertNoConfigOrCredentials(t, dir)
+}
+
+// TestTUIGatewayEnterUnwritableConfigStillConnects proves the address box
+// follows the same rule as --gateway: an unwritable config directory only
+// warns, and the typed address still connects.
+func TestTUIGatewayEnterUnwritableConfigStillConnects(t *testing.T) {
+	dir := isolateTUIConfig(t)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o700) }) // before TempDir removes it
+
+	var buf strings.Builder
+	orig := tuiWarnOut
+	tuiWarnOut = &buf
+	t.Cleanup(func() { tuiWarnOut = orig })
+
+	m := gatewayField(t)
+	m.gwBuf = "typed.example:10178/"
+	next, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("enter did not start a connection")
+	}
+	got := next.(*tui)
+	if got.err != nil {
+		t.Fatalf("save failure stopped the connection: %v", got.err)
+	}
+	if got.st != stLoading {
+		t.Fatalf("stage = %v", got.st)
+	}
+	if got.gw.BaseURL != "http://typed.example:10178" {
+		t.Fatalf("base = %q", got.gw.BaseURL)
+	}
+	warn := buf.String()
+	if warn == "" || !strings.Contains(warn, "http://typed.example:10178") {
+		t.Fatalf("warning = %q", warn)
+	}
+	if _, ok := readTUIGatewayFile(t); ok {
+		t.Fatal("file was written into a read-only config dir")
+	}
+
+	// An invalid address still stops at the box, and says nothing.
+	buf.Reset()
+	invalid := gatewayField(t)
+	invalid.gwBuf = "ftp://no.example"
+	next, cmd = invalid.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	bad := next.(*tui)
+	if cmd != nil || bad.err == nil || bad.st != stGateway {
+		t.Fatalf("invalid address: stage=%v err=%v cmd=%v", bad.st, bad.err, cmd != nil)
+	}
+	if buf.Len() != 0 {
+		t.Fatalf("invalid address warned: %q", buf.String())
+	}
+}
+
 func TestResolveTUIGatewayDefaultNotWritten(t *testing.T) {
 	dir := isolateTUIConfig(t)
 	got, err := ResolveTUIGateway("http://ignored.example:1", false)

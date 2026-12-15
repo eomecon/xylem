@@ -5,6 +5,8 @@ package cli
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"strings"
@@ -19,6 +21,14 @@ import (
 // It stays out of config.json and credentials.json.
 const tuiGatewayFile = "tui-gateway"
 
+// tuiWarnOut carries non-fatal warnings; tests swap it for a buffer.
+var tuiWarnOut io.Writer = os.Stderr
+
+// tuiWarnf prints one warning line without failing the command.
+func tuiWarnf(format string, args ...any) {
+	fmt.Fprintf(tuiWarnOut, format+"\n", args...)
+}
+
 // TUIGatewayPath is <client dir>/tui-gateway.
 func TUIGatewayPath() string {
 	return core.ClientPath(tuiGatewayFile)
@@ -30,6 +40,11 @@ func TUIGatewayPath() string {
 // the user made. A changed flag is checked, stored, and used. Otherwise a
 // stored address wins over XYLEM_GATEWAY_URL. The env value and the built-in
 // loopback default are never written.
+//
+// Storing is a convenience, not a requirement: when the client directory is
+// not writable (another user owns it, a read-only mount, a container) the
+// address is still returned for this run with one warning, so the TUI opens.
+// Only an invalid address is an error.
 func ResolveTUIGateway(explicit string, changed bool) (string, error) {
 	if changed {
 		url, err := acceptGatewayURL(explicit)
@@ -37,7 +52,7 @@ func ResolveTUIGateway(explicit string, changed bool) (string, error) {
 			return "", err
 		}
 		if err := saveTUIGateway(url); err != nil {
-			return "", err
+			tuiWarnf(i18n.Tf("tui.gateway_not_saved", url, err))
 		}
 		return url, nil
 	}

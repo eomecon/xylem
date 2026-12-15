@@ -98,7 +98,7 @@ prefix, nested and inside lists too), loading fails and exits — an agent holds
 |---|---|
 | `--gateway` | Gateway address. Specifying it once remembers it, so the next run can omit it; specifying it again changes it. The address box accepts paste |
 
-`xylem tui` stores the remembered address in `tui-gateway` inside the client directory (mode 0600). The directory is `XYLEM_CLIENT_DIR`, then `XYLEM_CONFIG_DIR`, then `~/.xylem/tui`. That file is separate from `config.json` and `credentials.json`.
+`xylem tui` stores the remembered address in `tui-gateway` inside the client directory (mode 0600). The directory is `XYLEM_CLIENT_DIR`, then `XYLEM_CONFIG_DIR`, then `~/.xylem/tui`. That file is separate from `config.json` and `credentials.json`. When the client directory cannot be written (owned by another user, a read-only mount, a container) the run prints one warning, the address is not remembered, and the TUI still opens — the same for `--gateway` and for an address typed into the address box.
 
 When `--gateway` was never given and nothing is remembered, the address is `XYLEM_GATEWAY_URL`, otherwise `http://127.0.0.1:10178`. Those defaults are not written to `tui-gateway`. The environment variable does not replace an address already remembered. `http://host:10178` and `host:10178` are stored as the same address. An empty address, or one that is not http/https after normalization, is not written and the TUI does not open.
 

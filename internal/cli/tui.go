@@ -348,6 +348,8 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // A blank field still connects to the current default and is not stored.
 // A valid http/https address is stored before the connection attempt, so a
 // later dial failure does not erase it. An invalid address is not stored.
+// When the config directory cannot be written, storing only warns: the
+// address still connects, the same rule as ResolveTUIGateway.
 func (m *tui) confirmGateway() (tea.Model, tea.Cmd) {
 	raw := m.gwBuf
 	if strings.TrimSpace(raw) == "" {
@@ -362,8 +364,7 @@ func (m *tui) confirmGateway() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if err := saveTUIGateway(url); err != nil {
-		m.err = err
-		return m, nil
+		tuiWarnf(i18n.Tf("tui.gateway_not_saved", url, err))
 	}
 	m.gw.BaseURL = url
 	m.err = nil
