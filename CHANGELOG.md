@@ -26,6 +26,7 @@
 - **镜像版本号写对**：Dockerfile 的 `-ldflags` 指向 `internal/version.Version`（原来指向不存在的符号），容器内 `xylem version` 与 tag 版本一致。
 - **容器显式两个根**：`XYLEM_HOME`（服务端根）与 `XYLEM_CLIENT_DIR` 都写进 compose 和 `xylem docker`，客户端根不再落在挂载目录里。
 - **`make deploy` 自证**：结束打印 env 文件、镜像 tag、git sha、数据目录与属主；部署只认发布镜像与清单，工作目录里的 compose/代码版本不参与。
+- **分发只走 GitHub Releases**：两个安装脚本删掉 `--repo` 参数与按地区自动选源的整段（原来 `ipinfo.io` 判定 `CN` 时默认走 Gitee），只从 `https://github.com/eomecon/xylem/releases` 下载；`XYLEM_VERSION` 固定版本、`XYLEM_INSTALL_DIR` 改目录、`XYLEM_BASE_URL` 覆盖下载根（离线/本地源，需带版本）都保留。官网 `https://eomecon.com/xylem/install.sh` 仍是唯一对外入口。
 
 ### 移除
 - **裸 `docker compose up` 退役**：compose 里不再有 `${HOST_UID:-1000}`、`${XYLEM_HOME:-${HOME}/.xylem}` 这类回退默认值，缺 env 文件就直接报错。`.env.example`、`docker-compose.verify.yml` 删除。

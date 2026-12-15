@@ -49,7 +49,7 @@ curl -fsSL https://eomecon.com/xylem/install.sh | sh
 irm https://eomecon.com/xylem/install.ps1 | iex
 ```
 
-> 支持 `--repo` 指定下载源（不指定按地区自动选），`XYLEM_VERSION=vX.Y.Z` 固定版本。
+> `XYLEM_VERSION=vX.Y.Z` 固定版本；下载只走 GitHub Releases。
 
 ### 2. 准备配置并启动
 

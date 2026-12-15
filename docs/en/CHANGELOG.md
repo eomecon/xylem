@@ -26,6 +26,7 @@ bumps, CI, docs and refactors wait for the next version). See `docs/dev/release.
 - **The image version is stamped correctly.** The Dockerfile `-ldflags` now targets `internal/version.Version` (it pointed at a symbol that does not exist), so `xylem version` in the container matches the tag.
 - **Containers name both roots.** `XYLEM_HOME` (server root) and `XYLEM_CLIENT_DIR` are set in compose and by `xylem docker`, so the client root no longer falls inside the mount.
 - **`make deploy` shows its own evidence.** It ends by printing the env file, image tag, git sha, data directory and owner; a deployment trusts the release image and the manifest only, never the compose file or code version lying in a working directory.
+- **GitHub Releases is the only distribution channel.** Both install scripts drop the `--repo` argument and the whole region-based source selection (it asked `ipinfo.io` and sent `CN` to the Gitee mirror) and download from `https://github.com/eomecon/xylem/releases` only. `XYLEM_VERSION` (pin), `XYLEM_INSTALL_DIR` (target directory) and `XYLEM_BASE_URL` (override the download root for an offline/local source; needs a version) stay. The public entry point stays `https://eomecon.com/xylem/install.sh`.
 
 ### Removed
 - **Bare `docker compose up` is retired.** Compose no longer carries guessable fallbacks such as `${HOST_UID:-1000}` or `${XYLEM_HOME:-${HOME}/.xylem}`; without an env file it fails outright. `.env.example` and `docker-compose.verify.yml` are deleted.
