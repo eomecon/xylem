@@ -7,20 +7,35 @@
 `xylem` 把这些收成一条命令。无参数打印帮助，子命令负责网关与 Agent 配置：
 
 ```text
-xylem serve [--addr :10178]              启动网关（默认 :10178）
+xylem serve [--addr :10178]              前台启动网关，不写状态（开发用，默认 :10178）
+xylem gateway [--addr :10178]            后台启动同一个网关；打印地址、pid、日志路径后返回
+xylem docker [--port 10178]              用本地镜像 docker run -d 启动网关（xylem gateway docker 相同），命令返回
 xylem login [--gateway URL]              设备码登录：浏览器确认后 token 存到 ~/.xylem/credentials.json
 xylem agent init [--gateway URL] [--model M] [--force] [--timeout 5m] [--no-browser]
                                          superagent 装机：设备码登录后写 ~/.xylem/agent.yaml（只含网关地址 + 令牌）
-xylem tui [--gateway URL]                交互式：选 Agent → 选模型 → 预览并写入（无 token 时自动登录）
+xylem tui [--gateway URL]                交互式：选 Agent → 选模型 → 预览并写入（无 token 时自动登录；--gateway 指定一次会记住，地址框可以粘贴）
 xylem status                             网关状态、可用模型、各 Agent 当前配置
 xylem agents                             支持的 Agent 与安装检测结果
 xylem setup --agent claude,codex \
             --model auto|provider:model \
             [--gateway URL] [--token TOKEN] [--dry-run] [--yes]
 xylem lang [zh|en]                       查看 / 设置界面语言
-xylem version [--check|--no-check]       打印版本；终端下检测到新版本会提示按 Enter 更新
-xylem upgrade                            直接更新到最新版本（不提示）
+xylem version [--check|--no-check]       打印版本；--check 只检查，不升级也不重启
+xylem update [gateway] [2.10.2|v2.10.2]  升级二进制。gateway 和版本号可以任意顺序
+xylem upgrade [gateway] [2.10.2|v2.10.2] 同 update
 ```
+
+## 启动网关
+
+`xylem serve` 在前台跑，不写状态。开发和调试用这条，终端要留着。
+
+`xylem gateway` 启动同一个网关，放到后台。父进程打印监听地址、pid 和日志路径，然后退出。状态文件里的 pid 是正在听端口的那个进程。日志追加到配置目录的 `gateway.log`。配置目录按这个顺序决定：`XYLEM_CONFIG_DIR`、`XYLEM_HOME`、`~/.xylem`。
+
+端口已经被占用时，命令会说明是哪个端口并退出。已有进程和容器保持原样。
+
+`xylem docker` 和 `xylem gateway docker` 用本地镜像执行 `docker run -d`，命令会返回。端口被占，或者容器名已经存在，命令就退出。已有容器保持原样。
+
+Windows 上可以后台启动。更新时如果读不到进程的命令行，就不会按 pid 去结束进程，只升级二进制，并说明要手动重启。
 
 ## login
 
@@ -74,10 +89,13 @@ created_at: 2026-12-10T00:10:30Z
 
 | 参数 | 说明 |
 |---|---|
-| `--gateway` | 网关地址，默认 `http://127.0.0.1:10178` |
+| `--gateway` | 网关地址。指定一次会记住，下次可省略；再指定就修改。地址框可以粘贴 |
 
-默认连本地网关。如果本地没启动（连接失败），TUI 会弹输入框让你填远程地址，
-例如 `http://192.168.1.10:10178`。也可以直接 `xylem tui --gateway http://host:10178`。
+`xylem tui` 把记住的地址写在配置目录的 `tui-gateway`（权限 0600）。配置目录依次是 `XYLEM_CONFIG_DIR`、`XYLEM_HOME`、`~/.xylem`。这个文件不写进 `config.json`，也不写进 `credentials.json`。
+
+没写过 `--gateway`、也没有记住的地址时，用 `XYLEM_GATEWAY_URL`，否则 `http://127.0.0.1:10178`。这两种默认不会写入 `tui-gateway`。环境变量不会改掉已经记住的地址。`http://host:10178` 和 `host:10178` 记成同一个地址。空地址，或规范化之后不是 http/https 的地址，不会写入，TUI 也不会打开。
+
+启动时打印一行正在使用的地址。连接失败时地址框可以输入，也可以粘贴；粘贴里的换行会去掉，不会因此自动连接，仍要按回车。空输入回车还是连默认地址，不把默认地址写入记录。确认了一个新的合法地址才会改记录；连接失败不会抹掉上一次已经记住的合法地址。例如 `http://192.168.1.10:10178`，或直接 `xylem tui --gateway http://host:10178`。
 
 ## setup
 
@@ -149,14 +167,28 @@ opencode OpenCode     ↑ 可更新 → 2.4.5
 
 ```bash
 xylem version              # 终端里发现新版本：按 Enter 更新，其他输入跳过
-xylem version --check      # 非交互环境强制检查（只提示，不更新）
+xylem version --check      # 只检查，不升级，也不重启
 xylem version --no-check   # 跳过检查
-xylem upgrade              # 直接升级，适合脚本
+xylem update               # 有更新才换二进制，并重启已记录且仍在运行的网关。已是最新则停止，不重启
+xylem upgrade              # 同 update
+xylem update gateway       # 二进制升到最新（已是最新就不再下载），然后重启仍在运行的已记录网关
+xylem update 2.10.2        # 只接受这种三段版本。比当前新才下载。比当前旧就拒绝，不下载，不重启
+xylem update v2.10.2       # 与 2.10.2 相同
+xylem update gateway v2.10.2   # gateway 和版本号可以换顺序。目标就是当前版本时不下载，仍重启
 ```
 
 - 只在 stdin 与 stdout 都是终端时提示；管道/CI 不会触发更新
 - 升级方式：下载对应平台 `xylem_<os>_<arch>.tar.gz`，解包后覆盖当前可执行文件，旧版本保留为 `xylem.bak-<时间戳>`
-- `XYLEM_NO_UPDATE_CHECK=1` 可完全关闭检查
+- `xylem update` 和 `xylem upgrade` 做同一件事。不带参数时，有更新才换二进制并重启。升级成功后，若配置目录里的状态对得上一个仍在运行的网关，就只重启那一个：本机进程（包括 `xylem gateway` 放到后台的那个）换成新的后台进程，状态文件里的 pid 是新的监听进程；容器则用新的 Linux 二进制重建本地镜像，只重建记下的那个容器，而且那个容器要带 `xylem.gateway=1`。挂载、端口和用户不变
+- `xylem update gateway` 先把二进制升到最新。已经是最新就不再下载，然后仍然重启状态文件里那个仍在运行的网关，让它用上当前二进制。本机走后台启动；容器重建本地镜像，只替换带 `xylem.gateway=1` 的那个容器
+- 版本号只接受 `2.10.2` 或 `v2.10.2` 这种三段版本，可以和 `gateway` 换顺序。比当前新才下载替换。比当前旧就拒绝，不下载，不重启。指定了 `gateway` 且目标就是当前版本时，不下载，仍重启已记录且仍在运行的网关
+- 没有状态，对不上，或没在跑：只处理二进制，不动网关，并说明需要手动重启。不会为了升级把没在跑的网关拉起来，也不会停止或删除别的容器
+- 这三个名字会被拒绝：`xylem-gateway-gateway-1`、`xylem-gateway-surrealdb-1`、`xylem-kq-db`
+- Windows 上读不到进程命令行，就不能确认 pid 是不是这个网关，所以不按 pid 结束进程。本机网关只升级二进制，并说明要手动重启。后台启动本身在 Windows 上仍然会做
+- `xylem version --check` 不升级，也不重启
+- 未知参数直接失败
+- `XYLEM_NO_UPDATE_CHECK=1` 可完全关闭 `xylem version` 的检查
+- 安装脚本的位置词 `update`（`scripts/install.sh`、`scripts/install.ps1`）可以和版本号、`gateway` 组合，例如 `update`、`update v2.10.2`、`update gateway`。不带 `gateway`、`docker`、`update` 时仍只装 CLI。`update` 表示装好对应版本的 CLI 之后执行 `xylem update gateway`；已经指定版本就把版本传进去。脚本自己不停止容器。`update` 不能和 `docker` 一起用。`XYLEM_INSTALL_DRY_RUN=1` 仍在下载和 docker 之前退出，并打印模式
 
 ## 语言
 
@@ -171,6 +203,8 @@ xylem --lang en status   # 只对本次命令生效
 ## 参数优先级
 
 网关地址：`--gateway` > `XYLEM_GATEWAY_URL` > `http://127.0.0.1:10178`
+
+`xylem tui` 例外：`--gateway` > 已记住的地址（配置目录里的 `tui-gateway`）> `XYLEM_GATEWAY_URL` > `http://127.0.0.1:10178`。指定一次会记住，下次可省略，再指定就修改。环境变量不覆盖已记住的地址。地址框可以粘贴。
 
 设备 token：`--token` > `XYLEM_TOKEN` > `XYLEM_API_KEY` > `~/.xylem/credentials.json`
 

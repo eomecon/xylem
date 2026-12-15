@@ -3,6 +3,9 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 gateway
 #   powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 gateway docker
 #   powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 --repo gitee docker v2.8.0
+#   powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 update
+#   powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 update v2.10.2
+#   powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 update gateway
 #   & ([scriptblock]::Create((irm https://eomecon.com/xylem/install.ps1))) docker
 #
 # `irm | iex` runs in the caller's scope and cannot take these words.
@@ -10,14 +13,24 @@
 #
 # Positional words, any order (same as install.sh):
 #   --repo <name>     github (default on Windows), gitee, or gitcode
-#   gateway           after installing the CLI, run `xylem serve` in the foreground
-#   docker            after installing the CLI, build a local image from the Linux
-#                     release binary and `docker run` it. `docker` alone and
-#                     `gateway docker` are the same. This does not clone the repo
-#                     and does not compile Go.
+#   gateway           after installing the CLI, run `xylem gateway` in the
+#                     background. The command returns. Logs append to gateway.log
+#                     in the config directory. Windows cannot confirm a process
+#                     command line, so `xylem update` does not stop that process
+#                     by pid: it upgrades the binary and says to restart manually.
+#   docker            after installing the CLI, run `xylem docker`. That command
+#                     builds the local image and starts the container. `docker`
+#                     alone and `gateway docker` are the same. This does not clone
+#                     the repo and does not compile Go. `update` cannot be
+#                     combined with `docker`.
+#   update            after installing the CLI, run `xylem update gateway`.
+#                     A version, if one was given, is passed through. `gateway`
+#                     next to `update` does not start a second gateway. This
+#                     script does not stop or remove containers.
 #   <version>         release to install, e.g. v2.8.0 (default: latest)
 #
-# `gateway` and `docker` are not version numbers. Unknown options exit.
+# `gateway`, `docker`, and `update` are not version numbers. Unknown options exit.
+# With none of those words, the script only installs the CLI.
 #
 # Environment variables:
 #   XYLEM_VERSION      pin a version, e.g. v2.8.0 (default: latest). The value
@@ -33,8 +46,8 @@
 #                      non-empty and not 0: print the plan and exit. No download,
 #                      no install, no docker.
 #
-# Windows has no POSIX uid/gid. When `id` is unavailable this script says so and
-# starts the container without --user. It does not invent a uid.
+# Windows has no POSIX uid/gid. `xylem docker` says so and omits --user. It does
+# not invent a uid.
 # This script never stops or removes containers. In particular it does not touch
 # xylem-gateway-gateway-1, xylem-gateway-surrealdb-1, or xylem-kq-db.
 #
@@ -47,40 +60,11 @@ function Say($msg) { Write-Host $msg }
 function Ok($msg)  { Write-Host "[ok] $msg" -ForegroundColor Green }
 function Fail($msg) { Write-Host "[!!] $msg" -ForegroundColor Red; exit 1 }
 
-function Test-PortBusy([int]$Port) {
-    foreach ($h in @("127.0.0.1")) {
-        $client = New-Object System.Net.Sockets.TcpClient
-        try {
-            $iar = $client.BeginConnect($h, $Port, $null, $null)
-            if (-not $iar.AsyncWaitHandle.WaitOne(300)) { continue }
-            try { $client.EndConnect($iar) | Out-Null } catch { continue }
-            return $true
-        } catch {
-            continue
-        } finally {
-            $client.Close()
-        }
-    }
-    return $false
-}
-
-function Assert-PortFree([int]$Port) {
-    if (Test-PortBusy $Port) {
-        Fail "端口 $Port 已被占用。已退出，没有停止或删除任何容器。"
-    }
-}
-
-function Assert-SafeContainerName([string]$Name) {
-    switch ($Name) {
-        "xylem-gateway-gateway-1" { Fail "内部错误：拒绝操作受保护的容器 $Name" }
-        "xylem-gateway-surrealdb-1" { Fail "内部错误：拒绝操作受保护的容器 $Name" }
-        "xylem-kq-db" { Fail "内部错误：拒绝操作受保护的容器 $Name" }
-    }
-}
-
 $RepoName = ""
 $VersionArg = ""
-$Mode = "cli"
+$WantGateway = $false
+$WantDocker = $false
+$WantUpdate = $false
 $i = 0
 while ($i -lt $args.Count) {
     $a = [string]$args[$i]
@@ -98,12 +82,17 @@ while ($i -lt $args.Count) {
         continue
     }
     if ($a -eq "gateway") {
-        if ($Mode -ne "docker") { $Mode = "gateway" }
+        $WantGateway = $true
         $i += 1
         continue
     }
     if ($a -eq "docker") {
-        $Mode = "docker"
+        $WantDocker = $true
+        $i += 1
+        continue
+    }
+    if ($a -eq "update") {
+        $WantUpdate = $true
         $i += 1
         continue
     }
@@ -142,6 +131,17 @@ if ($Image.StartsWith("-") -or $Image -notmatch '^[A-Za-z0-9_./:@-]+$') {
     Fail "XYLEM_IMAGE 不能以 - 开头，且只能包含镜像标签里常见的字符"
 }
 
+if ($WantUpdate -and $WantDocker) { Fail "update 与 docker 不能一起用" }
+if ($WantUpdate) {
+    $Mode = "update"
+} elseif ($WantDocker) {
+    $Mode = "docker"
+} elseif ($WantGateway) {
+    $Mode = "gateway"
+} else {
+    $Mode = "cli"
+}
+
 if ($env:XYLEM_HOME) {
     $Data = $env:XYLEM_HOME
 } elseif ($env:USERPROFILE) {
@@ -151,9 +151,6 @@ if ($env:XYLEM_HOME) {
 } else {
     Fail "需要 USERPROFILE、HOME 或 XYLEM_HOME 来确定数据目录"
 }
-
-$ContainerName = "xylem-gateway"
-Assert-SafeContainerName $ContainerName
 
 $Dry = $env:XYLEM_INSTALL_DRY_RUN
 if ($Dry -and $Dry -ne "0") {
@@ -168,8 +165,9 @@ if ($Dry -and $Dry -ne "0") {
     Write-Output "version=$VersionShown"
     switch ($Mode) {
         "cli" { Write-Output "将只安装 CLI，不启动网关。" }
-        "gateway" { Write-Output "将安装 CLI，并用本机二进制启动网关。" }
+        "gateway" { Write-Output "将安装 CLI，并在后台启动本机网关（命令会返回）。" }
         "docker" { Write-Output "将安装 CLI，并用本地镜像在 Docker 中启动网关。" }
+        "update" { Write-Output "将安装 CLI，然后执行 xylem update gateway。已指定的版本会传进去。脚本不停止容器。" }
     }
     exit 0
 }
@@ -289,128 +287,43 @@ if ($Mode -eq "cli") {
     Say ""
     Say "下一步:"
     Say "  xylem version                       # 确认版本"
-    Say "  xylem serve                         # 启动网关（:10178）"
+    Say "  xylem serve                         # 前台启动网关（开发用，不记状态）"
+    Say "  xylem gateway                       # 后台启动网关，命令返回；日志在配置目录 gateway.log"
+    Say "  xylem docker                        # 用本地镜像在 Docker 中启动网关"
     Say "  xylem                              # TUI：选择 Agent 与模型"
     exit 0
 }
 
-Assert-PortFree $Port
-
 if ($Mode -eq "gateway") {
     New-Item -ItemType Directory -Path $Data -Force | Out-Null
     Say ""
-    Say "启动本机网关 http://127.0.0.1:$Port"
+    Say "启动本机网关 http://127.0.0.1:$Port（后台，命令会返回）"
     Say "数据目录: $Data"
-    $oldHome = $env:XYLEM_HOME
-    $oldCfg = $env:XYLEM_CONFIG_DIR
     $env:XYLEM_HOME = $Data
     $env:XYLEM_CONFIG_DIR = $Data
-    try {
-        & $target serve --addr ":$Port"
-        if ($LASTEXITCODE -ne 0) { Fail "xylem serve 退出码 $LASTEXITCODE" }
-    } finally {
-        if ($null -eq $oldHome) { Remove-Item Env:XYLEM_HOME -ErrorAction SilentlyContinue } else { $env:XYLEM_HOME = $oldHome }
-        if ($null -eq $oldCfg) { Remove-Item Env:XYLEM_CONFIG_DIR -ErrorAction SilentlyContinue } else { $env:XYLEM_CONFIG_DIR = $oldCfg }
-    }
+    & $target gateway --addr ":$Port"
+    if ($LASTEXITCODE -ne 0) { Fail "xylem gateway 退出码 $LASTEXITCODE" }
     exit 0
 }
 
-if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
-    Fail "docker 模式需要本机的 docker（Docker Desktop 的 Linux 引擎）。没有找到 docker 命令，已退出，没有启动容器。"
+if ($Mode -eq "update") {
+    $env:XYLEM_HOME = $Data
+    $env:XYLEM_CONFIG_DIR = $Data
+    if ($VersionArg) {
+        Say ""
+        Say "执行 xylem update gateway v$VersionArg"
+        & $target update gateway "v$VersionArg"
+    } else {
+        Say ""
+        Say "执行 xylem update gateway"
+        & $target update gateway
+    }
+    if ($LASTEXITCODE -ne 0) { Fail "xylem update gateway 退出码 $LASTEXITCODE" }
+    exit 0
 }
 
-Assert-SafeContainerName $ContainerName
-& docker info 1>$null 2>$null
-if ($LASTEXITCODE -ne 0) {
-    Fail "docker 守护进程没有响应。已退出，没有构建镜像，也没有改动容器。"
-}
-$existing = & docker ps -a --format "{{.Names}}"
-if ($LASTEXITCODE -ne 0) {
-    Fail "无法列出容器。已退出，没有删除或停止任何容器。"
-}
-foreach ($n in @($existing)) {
-    if ($n.Trim() -eq $ContainerName) {
-        Fail "已有名为 $ContainerName 的容器。已退出，没有删除或停止任何容器。"
-    }
-}
-
-$linuxAsset = "xylem_linux_$arch.tar.gz"
-$ctx = Join-Path $env:TEMP ("xylem-docker-" + [guid]::NewGuid().ToString("N"))
-New-Item -ItemType Directory -Path $ctx -Force | Out-Null
-try {
-    $linuxArchive = Join-Path $ctx $linuxAsset
-    $linuxUrl = "$prefix/$linuxAsset"
-    Say "下载 Linux 发布包（静态二进制，不克隆仓库）: $linuxUrl"
-    try {
-        Invoke-WebRequest -Uri $linuxUrl -OutFile $linuxArchive -UseBasicParsing
-        Invoke-WebRequest -Uri $sumsUrl -OutFile (Join-Path $ctx "checksums.txt") -UseBasicParsing
-    } catch {
-        Fail "下载 Linux 发布包失败: $($_.Exception.Message)"
-    }
-    $expectedLinux = $null
-    foreach ($line in Get-Content (Join-Path $ctx "checksums.txt")) {
-        $parts = ($line.Trim() -split '\s+')
-        if ($parts.Count -ge 2 -and $parts[-1].TrimStart('*') -eq $linuxAsset) {
-            $expectedLinux = $parts[0].ToLower()
-        }
-    }
-    if (-not $expectedLinux) { Fail "checksums.txt 里没有 $linuxAsset，已中止安装" }
-    $gotLinux = (Get-FileHash -Path $linuxArchive -Algorithm SHA256).Hash.ToLower()
-    if ($gotLinux -ne $expectedLinux) { Fail "校验和不匹配：下载的包与 release 不一致，已中止安装" }
-    tar -xzf $linuxArchive -C $ctx
-    if ($LASTEXITCODE -ne 0) { Fail "解压 Linux 发布包失败" }
-    if (-not (Test-Path (Join-Path $ctx "xylem"))) { Fail "Linux 发布包内没有 xylem" }
-    Remove-Item $linuxArchive -Force
-    Remove-Item (Join-Path $ctx "checksums.txt") -Force
-
-    $dockerfile = @(
-        "FROM alpine:3.20"
-        "RUN apk add --no-cache ca-certificates"
-        "COPY xylem /usr/local/bin/xylem"
-        "RUN chmod 0755 /usr/local/bin/xylem"
-        'ENTRYPOINT ["xylem"]'
-        'CMD ["serve", "--addr", ":10178"]'
-    )
-    Set-Content -Path (Join-Path $ctx "Dockerfile") -Value $dockerfile -Encoding ascii
-
-    Say "本地构建 $Image（不推送）"
-    & docker build -t $Image $ctx
-    if ($LASTEXITCODE -ne 0) {
-        Fail "本地构建镜像失败。没有推送镜像，也没有删除已有容器。"
-    }
-} finally {
-    Remove-Item -Recurse -Force $ctx -ErrorAction SilentlyContinue
-}
-
-New-Item -ItemType Directory -Path $Data -Force | Out-Null
-Say "启动容器 ${ContainerName}：宿主端口 ${Port} -> 容器 10178，数据 ${Data} -> /home/xylem/.xylem"
-$dockerArgs = @(
-    "run", "-d",
-    "--name", $ContainerName,
-    "--restart", "unless-stopped",
-    "-e", "HOME=/home/xylem",
-    "-e", "XYLEM_CONFIG_DIR=/home/xylem/.xylem",
-    "-p", "${Port}:10178",
-    "-v", "${Data}:/home/xylem/.xylem"
-)
-$uidGid = $null
-if (Get-Command id -ErrorAction SilentlyContinue) {
-    $uidText = "$((& id -u))".Trim()
-    $gidText = "$((& id -g))".Trim()
-    if ($uidText -match '^\d+$' -and $gidText -match '^\d+$') {
-        $uidGid = "${uidText}:${gidText}"
-    }
-}
-if ($uidGid) {
-    $dockerArgs += @("--user", $uidGid)
-} else {
-    Say "Windows 没有 POSIX uid/gid，本次不以 --user 运行，也不伪造 uid。Docker Desktop 绑定目录在资源管理器里通常仍属于当前用户；若 docker 指向远程 Linux 引擎，容器内新建的文件会属于 root。"
-}
-$dockerArgs += $Image
-& docker @dockerArgs
-if ($LASTEXITCODE -ne 0) {
-    Fail "docker run 失败。没有删除或停止任何容器。"
-}
-Ok "网关已在容器中运行: http://127.0.0.1:$Port"
-Say "镜像: $Image（仅本机，未推送）"
-Say "日志: docker logs -f $ContainerName"
+$env:XYLEM_HOME = $Data
+$env:XYLEM_CONFIG_DIR = $Data
+$env:XYLEM_BASE_URL = $prefix
+& $target docker --port $Port --data $Data --image $Image
+if ($LASTEXITCODE -ne 0) { Fail "xylem docker 退出码 $LASTEXITCODE" }

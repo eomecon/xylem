@@ -75,6 +75,17 @@ jobs:
           (cd "$RUNNER_TEMP/gitcode-cli" && go build -o "$RUNNER_TEMP/bin/gitcode" ./cmd/gc)
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
+      # Sync before upload. Gitee rejects a release whose target commit is not already
+      # on the mirror, which is how v2.10.1 failed to create its Gitee release.
+      - name: Sync code
+        if: github.event_name != 'schedule'
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+          MIRROR_GITEE_URL: https://eomecon:${{ secrets.GITEE_TOKEN }}@gitee.com/eomecon/xylem.git
+          MIRROR_GITCODE_URL: https://oauth2:${{ secrets.GITCODE_TOKEN }}@gitcode.com/eomecon/xylem.git
+        run: ./scripts/sync-code.sh
+
       - name: Mirror
         # A plain push only needs the code and README mirrored; artifacts are a release concern.
         if: github.event_name != 'push'
@@ -92,15 +103,6 @@ jobs:
             args+=(--check)
           fi
           ./scripts/upload-release.sh "${args[@]}"
-
-      - name: Sync code
-        if: github.event_name != 'schedule'
-        env:
-          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
-          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
-          MIRROR_GITEE_URL: https://eomecon:${{ secrets.GITEE_TOKEN }}@gitee.com/eomecon/xylem.git
-          MIRROR_GITCODE_URL: https://oauth2:${{ secrets.GITCODE_TOKEN }}@gitcode.com/eomecon/xylem.git
-        run: ./scripts/sync-code.sh
 
       - name: Publish README
         if: github.event_name != 'schedule'

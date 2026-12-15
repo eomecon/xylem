@@ -12,6 +12,18 @@
 
 ## [未发布]
 
+### 新增
+- **命令行可以在后台启动网关**：`xylem gateway [--addr :10178]` 启动和 `xylem serve` 相同的网关，放到后台后打印监听地址、子进程 pid 和日志路径并返回。这次拉起的进程记在配置目录的 `gateway-run.json`，日志追加到 `gateway.log`（权限 0600）。端口已被占用就报错退出，不向别的进程发信号。`xylem serve` 仍在前台跑，不写这份状态。
+- **`xylem docker` 用本地镜像启动**：`xylem docker` 与 `xylem gateway docker` 执行 `docker run -d` 后返回。容器名 `xylem-gateway`，带标签 `xylem.gateway=1`。端口被占用或同名容器已在就退出，不停止、不删除已有容器。`xylem-gateway-gateway-1`、`xylem-gateway-surrealdb-1`、`xylem-kq-db` 这三个名字会被拒绝。
+- **`xylem update` 可以指定版本，并重启已记录的网关**：`update` 和 `upgrade` 相同。不带参数时，有更新才下载替换，并重启状态里仍在运行的那一个网关；已经是最新则不下载、不重启。`xylem update gateway` 把二进制升到最新（已是最新就不再下载），然后仍重启那个网关。版本只接受 `2.10.2` 或 `v2.10.2` 这种三段形式，可以和 `gateway` 换顺序；比当前旧就拒绝，不下载、不重启。没有状态、对不上或没在跑时只处理二进制，不把网关拉起来，也不动别的容器。本机重启只结束这次对得上的进程；容器只重建带 `xylem.gateway=1` 的那个。Windows 读不到进程命令行，不按 pid 结束进程。
+- **TUI 记住网关地址，地址框可以粘贴**：`xylem tui --gateway` 指定一次，就把合法的 http/https 地址规范化后写到配置目录的 `tui-gateway`（权限 0600），不进 `config.json` 或 `credentials.json`。启动时打印正在使用的地址。下次省略 `--gateway` 就读这个文件，再指定就覆盖。地址框接受粘贴，换行和控制字符去掉后显示出来，按回车才连接；回车确认的新合法地址同样记住。空着回车仍连当前默认地址，不把默认写进记录。没指定过仍用 `XYLEM_GATEWAY_URL` 或 `http://127.0.0.1:10178`，也不写入。空地址或不是 http/https 的地址拒绝写入，TUI 不打开。连接失败不抹掉上一次合法地址。环境变量不改已记住的地址。`login`、`setup`、`status` 不使用这份记录。
+
+### 变更
+- **安装脚本的 `gateway` 改为后台返回，并接受 `update`**（`scripts/install.sh`、`scripts/install.ps1`）：`gateway` 安装后执行 `xylem gateway`，命令返回，不再占住终端。`docker` 改为执行 `xylem docker`。新增位置词 `update`，可以和版本号、`gateway` 组合；装好对应版本的 CLI 之后执行 `xylem update gateway`，指定了版本就把版本传进去。`update` 不能和 `docker` 一起用。不带 `gateway`、`docker`、`update` 时仍只安装 CLI。`XYLEM_INSTALL_DRY_RUN=1` 仍在下载和 docker 之前退出。
+
+### 修复
+- **发到 Gitee 时能建出发行版**：`scripts/upload-release.sh` 创建 Gitee release 时带上 `target_commitish`。发行说明按 CHANGELOG 里的 `## [版本]` 提取。镜像流程先把代码和 tag 同步过去，再上传制品。
+
 ## [2.10.1] - 2026-12-15
 
 ### 新增

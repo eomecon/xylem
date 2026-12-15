@@ -7,20 +7,35 @@ Every agent has its own config format: toml, json, yaml. Switch a model and you'
 `xylem` turns that into one command. No arguments prints help; subcommands handle the gateway and agent setup:
 
 ```text
-xylem serve [--addr :10178]              Start the gateway (default :10178)
+xylem serve [--addr :10178]              Run the gateway in the foreground and write no state (development, default :10178)
+xylem gateway [--addr :10178]            Start the same gateway in the background; print the address, pid and log path, then return
+xylem docker [--port 10178]              Start the gateway with a local image via docker run -d (xylem gateway docker is the same); the command returns
 xylem login [--gateway URL]              Device-code login: confirm in the browser, then the token goes to ~/.xylem/credentials.json
 xylem agent init [--gateway URL] [--model M] [--force] [--timeout 5m] [--no-browser]
                                          superagent install: device-code login, then write ~/.xylem/agent.yaml (gateway address + token only)
-xylem tui [--gateway URL]                Interactive: pick an agent → pick a model → preview and write (logs in automatically without a token)
+xylem tui [--gateway URL]                Interactive: pick an agent → pick a model → preview and write (logs in automatically without a token; --gateway is remembered, and the address box accepts paste)
 xylem status                             Gateway status, available models, each agent's current config
 xylem agents                             Supported agents and install detection results
 xylem setup --agent claude,codex \
             --model auto|provider:model \
             [--gateway URL] [--token TOKEN] [--dry-run] [--yes]
 xylem lang [zh|en]                       Show / set the UI language
-xylem version [--check|--no-check]       Print the version; in a terminal a newer version offers "press Enter to update"
-xylem upgrade                            Update to the latest version directly (no prompt)
+xylem version [--check|--no-check]       Print the version; --check only checks, with no upgrade and no restart
+xylem update [gateway] [2.10.2|v2.10.2]  Upgrade the binary. gateway and the version may be given in either order
+xylem upgrade [gateway] [2.10.2|v2.10.2] Same as update
 ```
+
+## Starting the gateway
+
+`xylem serve` stays in the foreground and writes no state. Use it for development; the terminal stays occupied.
+
+`xylem gateway` starts the same gateway in the background. The parent prints the listen address, the pid and the log path, then exits. The pid in the state file is the process that is listening. Output is appended to `gateway.log` in the config directory. That directory is `XYLEM_CONFIG_DIR`, then `XYLEM_HOME`, then `~/.xylem`.
+
+When the port is already in use, the command names that port and exits. Processes and containers that are already there stay as they are.
+
+`xylem docker` and `xylem gateway docker` run `docker run -d` with a local image, and the command returns. When the port is taken or the container name already exists, the command exits. Existing containers stay as they are.
+
+On Windows the gateway still starts in the background. `xylem update` cannot read a process command line there, so it does not stop a process by pid. It upgrades the binary and says to restart the gateway manually.
 
 ## login
 
@@ -77,11 +92,13 @@ prefix, nested and inside lists too), loading fails and exits — an agent holds
 
 | Flag | Description |
 |---|---|
-| `--gateway` | Gateway address, `http://127.0.0.1:10178` by default |
+| `--gateway` | Gateway address. Specifying it once remembers it, so the next run can omit it; specifying it again changes it. The address box accepts paste |
 
-Connects to the local gateway by default. If it is not running (the connection fails), the TUI shows an input box
-for a remote address, e.g. `http://192.168.1.10:10178`. You can also run
-`xylem tui --gateway http://host:10178` directly.
+`xylem tui` stores the remembered address in `tui-gateway` inside the config directory (mode 0600). The directory is `XYLEM_CONFIG_DIR`, then `XYLEM_HOME`, then `~/.xylem`. That file is separate from `config.json` and `credentials.json`.
+
+When `--gateway` was never given and nothing is remembered, the address is `XYLEM_GATEWAY_URL`, otherwise `http://127.0.0.1:10178`. Those defaults are not written to `tui-gateway`. The environment variable does not replace an address already remembered. `http://host:10178` and `host:10178` are stored as the same address. An empty address, or one that is not http/https after normalization, is not written and the TUI does not open.
+
+Startup prints one line with the address in use. If the connection fails, the address box accepts typing and paste. Newlines in a paste are removed and do not connect by themselves; press Enter. Enter on an empty field still uses the default address and does not store it. The record changes only when a new valid address is confirmed. A failed connection does not erase the last valid address already remembered. For example, `http://192.168.1.10:10178`, or `xylem tui --gateway http://host:10178`.
 
 ## setup
 
@@ -154,14 +171,28 @@ opencode OpenCode     ↑ update available → 2.4.5
 
 ```bash
 xylem version              # in a terminal a new version waits for Enter; any other input skips
-xylem version --check      # force the check in a non-interactive environment (report only, no update)
+xylem version --check      # check only: no upgrade and no restart
 xylem version --no-check   # skip the check
-xylem upgrade              # update directly, suitable for scripts
+xylem update               # replace the binary only when a newer release exists, then restart a recorded gateway that is still running. Already current: stop, no restart
+xylem upgrade              # same as update
+xylem update gateway       # bring the binary to latest (no download when already current), then restart the recorded gateway if it is still running
+xylem update 2.10.2        # only a three-part version. Download when newer. Refuse when older: no download, no restart
+xylem update v2.10.2       # same as 2.10.2
+xylem update gateway v2.10.2   # gateway and the version may be swapped. When the target is already current, skip the download and still restart
 ```
 
 - Only prompts when both stdin and stdout are terminals; pipes and CI never trigger an update
 - How it updates: download the platform's `xylem_<os>_<arch>.tar.gz`, unpack it over the current executable, and keep the old one as `xylem.bak-<timestamp>`
-- `XYLEM_NO_UPDATE_CHECK=1` turns the check off entirely
+- `xylem update` and `xylem upgrade` do the same thing. With no arguments, the binary is replaced only when a newer release exists, and a gateway is restarted only after that replacement. The state file in the config directory has to match a gateway that is still running: a local process, including one `xylem gateway` started in the background, is replaced with a new background process, and the state file's pid is the new listener; a container is recreated from a rebuilt local image, and only when it carries the label `xylem.gateway=1`. The mount, port, and user stay the same
+- `xylem update gateway` brings the binary up to the latest release first. When it is already current, nothing is downloaded, and the still-running gateway recorded in the state file is restarted so it uses the current binary. A local gateway uses the background start. A container gateway rebuilds the local image and replaces only the container labeled `xylem.gateway=1`
+- A version has to look like `2.10.2` or `v2.10.2`, and it may come before or after `gateway`. It is downloaded only when it is newer than this binary. An older version is refused: nothing is downloaded and nothing is restarted. When `gateway` is set and the target is already this version, nothing is downloaded and the recorded gateway is still restarted if it is running
+- No state, a state that does not match, or a gateway that is not running: only the binary is handled, the gateway is left alone, and the command says to restart it manually. A gateway that was not running is not started, and other containers are not stopped or deleted
+- These names are refused: `xylem-gateway-gateway-1`, `xylem-gateway-surrealdb-1`, `xylem-kq-db`
+- On Windows the command line cannot be read, so a pid cannot be confirmed as this gateway and is not stopped. A local gateway is left for a manual restart after the binary is upgraded. Background start itself still runs on Windows
+- `xylem version --check` does not upgrade and does not restart
+- An unknown argument fails immediately
+- `XYLEM_NO_UPDATE_CHECK=1` turns the `xylem version` check off entirely
+- The install scripts (`scripts/install.sh`, `scripts/install.ps1`) take a positional word `update`, combined with a version or `gateway`, for example `update`, `update v2.10.2`, `update gateway`. With none of `gateway`, `docker`, or `update`, the script still only installs the CLI. `update` installs that CLI version and then runs `xylem update gateway`, passing the version when one was given. The script does not stop containers. `update` cannot be combined with `docker`. `XYLEM_INSTALL_DRY_RUN=1` still exits before any download or docker, and prints the mode
 
 ## Language
 
@@ -176,6 +207,8 @@ Priority: `--lang` > `XYLEM_LANG` > `config.language` > system locale.
 ## Flag precedence
 
 Gateway address: `--gateway` > `XYLEM_GATEWAY_URL` > `http://127.0.0.1:10178`
+
+`xylem tui` is the exception: `--gateway` > the remembered address (`tui-gateway` in the config directory) > `XYLEM_GATEWAY_URL` > `http://127.0.0.1:10178`. Specifying it once remembers it, the next run can omit it, and specifying it again changes it. The environment variable does not replace a remembered address. The address box accepts paste.
 
 Device token: `--token` > `XYLEM_TOKEN` > `XYLEM_API_KEY` > `~/.xylem/credentials.json`
 

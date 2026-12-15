@@ -10,16 +10,29 @@
 #   curl -fsSL https://eomecon.com/xylem/install.sh | sh -s -- gateway
 #   curl -fsSL https://eomecon.com/xylem/install.sh | sh -s -- gateway docker
 #   curl -fsSL https://eomecon.com/xylem/install.sh | sh -s -- --repo gitee gateway docker v2.8.0
+#   curl -fsSL https://eomecon.com/xylem/install.sh | sh -s -- update
+#   curl -fsSL https://eomecon.com/xylem/install.sh | sh -s -- update v2.10.2
+#   curl -fsSL https://eomecon.com/xylem/install.sh | sh -s -- update gateway
 #
 # Arguments, in any order:
 #   --repo <name>     download source: github (default), gitee, or gitcode
-#   gateway           after installing the CLI, run `xylem serve` in the foreground
-#   docker            after installing the CLI, build a local image from the
-#                     Linux release binary and run the gateway in Docker.
-#                     `docker` alone and `gateway docker` are the same mode.
+#   gateway           after installing the CLI, run `xylem gateway` in the
+#                     background. The command prints the address, pid and log
+#                     path, then returns, so this script exits too. Logs append
+#                     to gateway.log in the config directory. `xylem update`
+#                     restarts that process when the state file still matches.
+#   docker            after installing the CLI, run `xylem docker`. That command
+#                     builds the local image and starts the container in the
+#                     background. `docker` alone and `gateway docker` are the
+#                     same mode. `update` cannot be combined with `docker`.
+#   update            after installing the CLI, run `xylem update gateway`.
+#                     A version, if one was given, is passed through. `gateway`
+#                     next to `update` does not start a second gateway. This
+#                     script does not stop or remove containers.
 #   <version>         release to install, e.g. v2.8.0 (default: latest)
 #
-# `gateway` and `docker` are not version numbers. Unknown options exit.
+# `gateway`, `docker`, and `update` are not version numbers. Unknown options exit.
+# With none of those words, the script only installs the CLI.
 #
 # Environment variables:
 #   XYLEM_VERSION      release to install (overrides the positional version)
@@ -46,7 +59,9 @@ set -eu
 
 repo_name=""
 version=""
-mode=cli
+want_gateway=0
+want_docker=0
+want_update=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --repo)
@@ -61,11 +76,15 @@ while [ $# -gt 0 ]; do
             shift
             ;;
         gateway)
-            [ "$mode" = "docker" ] || mode=gateway
+            want_gateway=1
             shift
             ;;
         docker)
-            mode=docker
+            want_docker=1
+            shift
+            ;;
+        update)
+            want_update=1
             shift
             ;;
         -*)
@@ -102,133 +121,39 @@ verify_file() {
     fi
 }
 
-# Listen check only. This does not bind the port and does not signal any process.
-port_listening() {
-    _port=$1
-    if command -v ss >/dev/null 2>&1; then
-        if ss -ltn 2>/dev/null | awk -v p="$_port" '
-            $1 == "LISTEN" {
-                n = split($4, a, ":")
-                if (a[n] == p) found = 1
-            }
-            END { exit(found ? 0 : 1) }
-        '; then
-            return 0
-        fi
-        return 1
-    fi
-    if command -v python3 >/dev/null 2>&1; then
-        if python3 -c '
-import socket, sys
-port = int(sys.argv[1])
-def open_on(host):
-    family = socket.AF_INET6 if ":" in host else socket.AF_INET
-    s = socket.socket(family)
-    s.settimeout(0.2)
-    try:
-        return s.connect_ex((host, port)) == 0
-    except OSError:
-        return False
-    finally:
-        s.close()
-sys.exit(0 if open_on("127.0.0.1") or open_on("::1") else 1)
-' "$_port"; then
-            return 0
-        fi
-        return 1
-    fi
-    die "无法检查端口 ${_port} 是否被占用（需要 ss 或 python3）。已退出，没有启动网关，也没有改动容器。"
-}
-
-ensure_port_free() {
-    if port_listening "$1"; then
-        die "端口 ${1} 已被占用。已退出，没有停止或删除任何容器。"
-    fi
-}
-
-refuse_protected_name() {
-    case "$1" in
-        xylem-gateway-gateway-1|xylem-gateway-surrealdb-1|xylem-kq-db)
-            die "内部错误：拒绝操作受保护的容器 ${1}"
-            ;;
-    esac
-}
-
-prepare_linux_binary() {
-    _ctx=$1
-    if [ "$os" = "linux" ] && [ -f "$tmp/xylem" ]; then
-        cp "$tmp/xylem" "$_ctx/xylem"
-        chmod 0755 "$_ctx/xylem"
-        return 0
-    fi
-    _linux_asset="xylem_linux_${arch}.tar.gz"
-    curl -fsSL --retry 3 -o "$_ctx/$_linux_asset" "$base/$_linux_asset" || die "下载失败: $base/$_linux_asset（来源 $repo_name）"
-    if [ ! -f "$tmp/checksums.txt" ]; then
-        curl -fsSL --retry 3 -o "$tmp/checksums.txt" "$base/checksums.txt" || die "下载校验和失败: $base/checksums.txt"
-    fi
-    verify_file "$_ctx" "$_linux_asset" "$tmp/checksums.txt"
-    tar -xzf "$_ctx/$_linux_asset" -C "$_ctx" || die "解压失败: $_linux_asset"
-    rm -f "$_ctx/$_linux_asset"
-    [ -f "$_ctx/xylem" ] || die "Linux 发布包内没有 xylem"
-    chmod 0755 "$_ctx/xylem"
-}
-
+# Gateway and docker startup live in the xylem binary. This script only
+# installs that binary and calls it, so the container recipe is not copied here.
 start_local() {
-    ensure_port_free "$port"
     mkdir -p "$data" || die "无法创建数据目录 $data"
     say ""
-    say "启动本机网关 http://127.0.0.1:${port}"
+    say "启动本机网关 http://127.0.0.1:${port}（后台，命令会返回）"
     say "数据目录: ${data}"
-    case "$tmp" in
-        *xylem-install.*) rm -rf "$tmp" ;;
-        *) die "内部错误：临时目录异常，没有启动网关。" ;;
-    esac
-    trap - EXIT HUP INT TERM
+    # xylem gateway detaches the listener and returns. The script then exits.
     XYLEM_HOME="$data" XYLEM_CONFIG_DIR="$data" \
-        exec "$install_dir/xylem" serve --addr ":${port}"
+        "$install_dir/xylem" gateway --addr ":${port}" \
+        || die "xylem gateway 失败"
 }
 
 start_docker() {
-    command -v docker >/dev/null 2>&1 || die "docker 模式需要 docker 命令。没有找到，已退出，没有启动容器。"
-    docker info >/dev/null 2>&1 || die "docker 守护进程没有响应。已退出，没有构建镜像，也没有改动容器。"
-    ensure_port_free "$port"
-    refuse_protected_name "$container_name"
-    if docker ps -a --format '{{.Names}}' | grep -Fxq "$container_name"; then
-        die "已有名为 ${container_name} 的容器。已退出，没有删除或停止任何容器。"
+    XYLEM_HOME="$data" XYLEM_CONFIG_DIR="$data" XYLEM_BASE_URL="$base" \
+        "$install_dir/xylem" docker --port "$port" --data "$data" --image "$image"
+}
+
+# The installed CLI restarts a recorded gateway. This script does not stop
+# containers itself, and it does not start a gateway that was not running.
+start_update() {
+    say ""
+    if [ -n "$version" ]; then
+        say "执行 xylem update gateway v${version}"
+        XYLEM_HOME="$data" XYLEM_CONFIG_DIR="$data" \
+            "$install_dir/xylem" update gateway "v${version}" \
+            || die "xylem update gateway 失败"
+    else
+        say "执行 xylem update gateway"
+        XYLEM_HOME="$data" XYLEM_CONFIG_DIR="$data" \
+            "$install_dir/xylem" update gateway \
+            || die "xylem update gateway 失败"
     fi
-    ctx=$(mktemp -d "${TMPDIR:-/tmp}/xylem-docker.XXXXXX")
-    trap 'rm -rf "$tmp" "$ctx"' EXIT HUP INT TERM
-    prepare_linux_binary "$ctx"
-    cat > "$ctx/Dockerfile" << 'EOF'
-FROM alpine:3.20
-RUN apk add --no-cache ca-certificates
-COPY xylem /usr/local/bin/xylem
-RUN chmod 0755 /usr/local/bin/xylem
-ENTRYPOINT ["xylem"]
-CMD ["serve", "--addr", ":10178"]
-EOF
-    say "本地构建 ${image}（Linux 发布包里的静态二进制，不推送）"
-    if ! docker build -t "$image" "$ctx"; then
-        die "本地构建镜像失败。没有推送镜像，也没有删除已有容器。"
-    fi
-    mkdir -p "$data" || die "无法创建数据目录 $data"
-    uid=$(id -u) || die "无法取得宿主 uid，已退出，没有启动容器。"
-    gid=$(id -g) || die "无法取得宿主 gid，已退出，没有启动容器。"
-    say "启动容器 ${container_name}：宿主端口 ${port} -> 容器 10178，数据 ${data} -> /home/xylem/.xylem"
-    if ! docker run -d \
-        --name "$container_name" \
-        --restart unless-stopped \
-        --user "${uid}:${gid}" \
-        -e HOME=/home/xylem \
-        -e XYLEM_CONFIG_DIR=/home/xylem/.xylem \
-        -p "${port}:10178" \
-        -v "${data}:/home/xylem/.xylem" \
-        "$image"; then
-        die "docker run 失败。没有删除或停止任何容器。"
-    fi
-    ok "网关已在容器中运行: http://127.0.0.1:${port}"
-    say "镜像: ${image}（仅本机，未推送）"
-    say "日志: docker logs -f ${container_name}"
 }
 
 version=${XYLEM_VERSION:-$version}
@@ -237,7 +162,6 @@ install_dir=${XYLEM_INSTALL_DIR:-}
 owner_repo=${XYLEM_REPO:-eomecon/xylem}
 port=${XYLEM_PORT:-10178}
 image=${XYLEM_IMAGE:-xylem-gateway:stable}
-container_name=xylem-gateway
 
 if [ -n "${XYLEM_HOME:-}" ]; then
     data=$XYLEM_HOME
@@ -280,6 +204,19 @@ case "$image" in
     *[!a-zA-Z0-9_./:@-]*) die "XYLEM_IMAGE 含有不支持的字符" ;;
 esac
 
+if [ "$want_update" -eq 1 ] && [ "$want_docker" -eq 1 ]; then
+    die "update 与 docker 不能一起用"
+fi
+if [ "$want_update" -eq 1 ]; then
+    mode=update
+elif [ "$want_docker" -eq 1 ]; then
+    mode=docker
+elif [ "$want_gateway" -eq 1 ]; then
+    mode=gateway
+else
+    mode=cli
+fi
+
 if [ -n "${XYLEM_INSTALL_DRY_RUN:-}" ] && [ "${XYLEM_INSTALL_DRY_RUN}" != "0" ]; then
     if [ "$mode" = "docker" ]; then
         image_shown=$image
@@ -294,8 +231,9 @@ if [ -n "${XYLEM_INSTALL_DRY_RUN:-}" ] && [ "${XYLEM_INSTALL_DRY_RUN}" != "0" ];
     say "version=${version:-latest}"
     case "$mode" in
         cli) say "将只安装 CLI，不启动网关。" ;;
-        gateway) say "将安装 CLI，并用本机二进制启动网关。" ;;
+        gateway) say "将安装 CLI，并在后台启动本机网关（命令会返回）。" ;;
         docker) say "将安装 CLI，并用本地镜像在 Docker 中启动网关。" ;;
+        update) say "将安装 CLI，然后执行 xylem update gateway。已指定的版本会传进去。脚本不停止容器。" ;;
     esac
     exit 0
 fi
@@ -416,7 +354,9 @@ case "$mode" in
         say ""
         say "安装完成，这样打开："
         say ""
-        say "    xylem serve      # 启动网关（默认 :10178）"
+        say "    xylem serve      # 前台启动网关（开发用，不记状态）"
+        say "    xylem gateway    # 后台启动网关，命令返回；日志在配置目录 gateway.log"
+        say "    xylem docker     # 用本地镜像在 Docker 中后台启动，命令返回"
         say "    xylem tui        # 交互式界面：选择 Agent 与模型，写入配置"
         say "    xylem status     # 查看网关状态、可用模型、各 Agent 当前配置"
         say "    xylem setup --agent codex --model auto   # 非交互写入"
@@ -428,5 +368,8 @@ case "$mode" in
         ;;
     docker)
         start_docker
+        ;;
+    update)
+        start_update
         ;;
 esac

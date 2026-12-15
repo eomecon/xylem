@@ -6,11 +6,13 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -44,7 +46,21 @@ type releaseInfo struct {
 
 // latestRelease fetches the newest published release.
 func latestRelease() (*releaseInfo, error) {
-	req, err := http.NewRequest("GET", updateAPIBase()+"/repos/"+updateRepo+"/releases/latest", nil)
+	return fetchRelease("/repos/" + updateRepo + "/releases/latest")
+}
+
+// releaseByTag fetches one published release. tag is a vX.Y.Z tag, not a
+// download URL. The caller compares it with the running version before
+// anything is downloaded.
+func releaseByTag(tag string) (*releaseInfo, error) {
+	if !upgradeTagRE.MatchString(tag) {
+		return nil, fmt.Errorf("invalid release tag %q", tag)
+	}
+	return fetchRelease("/repos/" + updateRepo + "/releases/tags/" + tag)
+}
+
+func fetchRelease(path string) (*releaseInfo, error) {
+	req, err := http.NewRequest("GET", updateAPIBase()+path, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -64,6 +80,51 @@ func latestRelease() (*releaseInfo, error) {
 		return nil, err
 	}
 	return &rel, nil
+}
+
+// upgradeVersionRE accepts only a three-part version, with an optional v.
+// gateway and the version may be given in either order. Anything else is
+// an unknown argument.
+var upgradeVersionRE = regexp.MustCompile(`^v?[0-9]+\.[0-9]+\.[0-9]+$`)
+
+// upgradeTagRE is the tag we ask the releases API for. It is produced from
+// a version that already matched upgradeVersionRE, so it cannot change the path.
+var upgradeTagRE = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
+
+// upgradeRequest is the parsed form of `xylem update` / `xylem upgrade`.
+type upgradeRequest struct {
+	gateway bool
+	version string // without the v prefix; empty means latest
+}
+
+// ParseUpgradeArgs reports whether args are a legal update invocation.
+// gateway and a version such as 2.10.2 or v2.10.2 may appear in either order.
+func ParseUpgradeArgs(args []string) error {
+	_, err := parseUpgradeArgs(args)
+	return err
+}
+
+func parseUpgradeArgs(args []string) (upgradeRequest, error) {
+	var req upgradeRequest
+	seenVersion := false
+	for _, arg := range args {
+		switch {
+		case arg == "gateway":
+			if req.gateway {
+				return upgradeRequest{}, errors.New(i18n.Tf("update.bad_args", arg))
+			}
+			req.gateway = true
+		case upgradeVersionRE.MatchString(arg):
+			if seenVersion {
+				return upgradeRequest{}, errors.New(i18n.Tf("update.bad_args", arg))
+			}
+			seenVersion = true
+			req.version = strings.TrimPrefix(arg, "v")
+		default:
+			return upgradeRequest{}, errors.New(i18n.Tf("update.bad_args", arg))
+		}
+	}
+	return req, nil
 }
 
 // newerVersion reports whether remote is newer than local (dotted numeric compare).
@@ -134,6 +195,10 @@ func isInteractive() bool {
 	return term.IsTerminal(os.Stdin.Fd()) && term.IsTerminal(os.Stdout.Fd())
 }
 
+// interactiveCheck is replaced in tests so a terminal runner cannot block on
+// the update prompt or treat --check as an upgrade.
+var interactiveCheck = isInteractive
+
 // RunVersion prints the version and offers an update when one exists.
 // --check forces a check in non-interactive mode; --no-check skips it.
 func RunVersion(args []string) int {
@@ -150,7 +215,7 @@ func RunVersion(args []string) int {
 	if skipCheck {
 		return 0
 	}
-	interactive := isInteractive()
+	interactive := interactiveCheck()
 	if !interactive && !forceCheck {
 		return 0
 	}
@@ -183,27 +248,86 @@ func RunVersion(args []string) int {
 }
 
 // RunUpgrade updates the running binary without prompting.
-func RunUpgrade() int {
+// With no arguments it upgrades to the latest release and restarts a recorded
+// gateway only when that upgrade replaced the binary.
+// The gateway argument restarts a still-running recorded gateway even when the
+// binary is already the target version. A version older than this binary is
+// refused before any download.
+func RunUpgrade(args []string) int {
+	req, err := parseUpgradeArgs(args)
+	if err != nil {
+		fmt.Fprintln(cliErr, err.Error())
+		return 1
+	}
+	if req.version != "" {
+		return upgradeToVersion(req)
+	}
+	return upgradeToLatest(req.gateway)
+}
+
+func upgradeToLatest(gateway bool) int {
 	rel, err := latestRelease()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, i18n.Tf("update.check_failed", err))
+		fmt.Fprintln(cliErr, i18n.Tf("update.check_failed", err))
 		return 1
 	}
 	if !newerVersion(Version(), rel.TagName) {
-		fmt.Println(i18n.T("update.up_to_date"))
+		fmt.Fprintln(cliOut, i18n.T("update.up_to_date"))
+		if gateway {
+			return restartAfterUpgrade(rel, false)
+		}
 		return 0
 	}
-	fmt.Println(i18n.Tf("update.upgrading", rel.TagName))
+	fmt.Fprintln(cliOut, i18n.Tf("update.upgrading", rel.TagName))
 	return runUpgrade(rel)
 }
 
-// runUpgrade downloads the release archive for this platform and replaces the
-// running executable (keeping a .bak copy next to it).
+func upgradeToVersion(req upgradeRequest) int {
+	cmp := compareVersions(req.version, Version())
+	if cmp < 0 {
+		fmt.Fprintln(cliErr, i18n.Tf("update.older_refused", req.version, Version()))
+		return 1
+	}
+	if cmp == 0 {
+		fmt.Fprintln(cliOut, i18n.T("update.up_to_date"))
+		if req.gateway {
+			return restartAfterUpgrade(&releaseInfo{TagName: "v" + req.version}, false)
+		}
+		return 0
+	}
+	rel, err := releaseByTag("v" + req.version)
+	if err != nil {
+		fmt.Fprintln(cliErr, i18n.Tf("update.check_failed", err))
+		return 1
+	}
+	if compareVersions(rel.TagName, req.version) != 0 {
+		fmt.Fprintln(cliErr, i18n.Tf("update.check_failed", fmt.Errorf("release tag %s", rel.TagName)))
+		return 1
+	}
+	fmt.Fprintln(cliOut, i18n.Tf("update.upgrading", rel.TagName))
+	return runUpgrade(rel)
+}
+
+// installUpgradeFn is the binary-replace step. Tests substitute it so a
+// successful upgrade can be simulated without writing over the test binary.
+var installUpgradeFn = installUpgrade
+
+// runUpgrade replaces the executable, then restarts a gateway this CLI
+// recorded. A failed replace does not restart anything.
+func runUpgrade(rel *releaseInfo) int {
+	if code := installUpgradeFn(rel); code != 0 {
+		return code
+	}
+	return restartAfterUpgrade(rel, true)
+}
+
+// installUpgrade downloads the release archive for this platform and replaces
+// the running executable (keeping a .bak copy next to it).
 //
 // The archive is verified against the release's checksums.txt before it is
 // unpacked: this path overwrites the running binary, so a tampered or truncated
 // download must fail before it can replace anything.
-func runUpgrade(rel *releaseInfo) int {
+func installUpgrade(rel *releaseInfo) int {
 	asset := fmt.Sprintf("xylem_%s_%s.tar.gz", runtime.GOOS, runtime.GOARCH)
 	var url string
 	for _, a := range rel.Assets {

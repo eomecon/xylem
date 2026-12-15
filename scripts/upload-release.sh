@@ -27,6 +27,15 @@ TAG="v$VERSION"
 CHECK=0
 [ "${2:-}" = "--check" ] && CHECK=1
 
+# Headings are "## [2.10.2] - date", not "## 2.10.2".
+changelog_notes() {
+    awk -v ver="$VERSION" '
+        $0 ~ "^## \\[" ver "\\]" {flag=1; next}
+        /^## / {flag=0}
+        flag
+    ' CHANGELOG.md | sed '/^$/d'
+}
+
 DIST_DIR="dist"
 GITHUB_REPO="eomecon/xylem"
 GITEE_REPO="eomecon/xylem"
@@ -92,15 +101,22 @@ mirror_host() { # mirror_host <label> <api-base> <repo> <token>
     if [ -z "$release_id" ]; then
         if [ "$CHECK" = 1 ]; then echo "  release $TAG missing"; return 1; fi
         echo "  release $TAG missing, creating..."
-        local notes
-        notes=$(awk "/^## $VERSION/{flag=1;next}/^## /{flag=0}flag" CHANGELOG.md | sed '/^$/d')
+        local notes target_commitish resp
+        notes=$(changelog_notes)
         [ -n "$notes" ] || notes="Release $VERSION"
-        release_id=$(VERSION="$VERSION" TAG="$TAG" NOTES="$notes" python3 -c '
+        target_commitish=$(git rev-parse -q --verify "$TAG^{commit}" 2>/dev/null || true)
+        [ -n "$target_commitish" ] || target_commitish=main
+        resp=$(VERSION="$VERSION" TAG="$TAG" NOTES="$notes" TARGET_COMMITISH="$target_commitish" python3 -c '
 import json, os
-print(json.dumps({"tag_name": os.environ["TAG"], "name": "xylem " + os.environ["VERSION"], "body": os.environ["NOTES"]}))
-' | api "$base" "$token" POST "/repos/$repo/releases" -H 'Content-Type: application/json' --data-binary @- \
-            | python3 -c 'import sys,json;print(json.load(sys.stdin).get("id") or "")')
-        [ -n "$release_id" ] || die "$label: could not create release $TAG"
+print(json.dumps({
+    "tag_name": os.environ["TAG"],
+    "name": "xylem " + os.environ["VERSION"],
+    "body": os.environ["NOTES"],
+    "target_commitish": os.environ["TARGET_COMMITISH"],
+}))
+' | api "$base" "$token" POST "/repos/$repo/releases" -H 'Content-Type: application/json' --data-binary @-)
+        release_id=$(printf '%s' "$resp" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("id") or "")' 2>/dev/null || true)
+        [ -n "$release_id" ] || die "$label: could not create release $TAG: $(printf '%s' "$resp" | head -c 300)"
         echo "  created release id=$release_id"
     fi
 
@@ -152,7 +168,7 @@ mirror_gitcode() { # GitCode's public v5 API exposes no release/asset ids, so it
         if [ "$CHECK" = 1 ]; then echo "  release $TAG missing"; return 1; fi
         echo "  release $TAG missing, creating..."
         local notes
-        notes=$(awk "/^## $VERSION/{flag=1;next}/^## /{flag=0}flag" CHANGELOG.md | sed '/^$/d')
+        notes=$(changelog_notes)
         gitcode release create "$TAG" -R "$repo" --title "xylem $VERSION" --notes "${notes:-Release $VERSION}" >/dev/null
     fi
     existing=$(gitcode release view "$TAG" -R "$repo" --json 2>/dev/null | python3 -c '

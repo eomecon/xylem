@@ -209,6 +209,14 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.st = stDone
 		return m, nil
 
+	case tea.PasteMsg:
+		// Only the gateway address field accepts paste. The key field is unchanged.
+		if m.st != stGateway {
+			return m, nil
+		}
+		m.gwBuf += sanitizeGatewayPaste(msg.Content)
+		return m, nil
+
 	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "ctrl+c", "q":
@@ -253,11 +261,7 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case stGateway:
 			switch msg.String() {
 			case "enter":
-				url := NormalizeGatewayURL(m.gwBuf)
-				m.gw.BaseURL = url
-				m.err = nil
-				m.st = stLoading
-				return m, loadCmd(m.gw)
+				return m.confirmGateway()
 			case "backspace":
 				if len(m.gwBuf) > 0 {
 					m.gwBuf = m.gwBuf[:len(m.gwBuf)-1]
@@ -338,6 +342,33 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+// confirmGateway applies the address field.
+// A blank field still connects to the current default and is not stored.
+// A valid http/https address is stored before the connection attempt, so a
+// later dial failure does not erase it. An invalid address is not stored.
+func (m *tui) confirmGateway() (tea.Model, tea.Cmd) {
+	raw := m.gwBuf
+	if strings.TrimSpace(raw) == "" {
+		m.gw.BaseURL = NormalizeGatewayURL("")
+		m.err = nil
+		m.st = stLoading
+		return m, loadCmd(m.gw)
+	}
+	url, err := acceptGatewayURL(raw)
+	if err != nil {
+		m.err = err
+		return m, nil
+	}
+	if err := saveTUIGateway(url); err != nil {
+		m.err = err
+		return m, nil
+	}
+	m.gw.BaseURL = url
+	m.err = nil
+	m.st = stLoading
+	return m, loadCmd(m.gw)
 }
 
 func (m *tui) header() string {
