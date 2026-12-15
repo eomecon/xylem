@@ -32,6 +32,9 @@
 - **`chown … || true` 退役**：属主不对时容器不再改属主也不再继续启动，直接退出。
 - **SurrealDB 残留清干净**：`XYLEM_SURREAL_*` 说明、`xylem-gateway-surrealdb-1` 这个受保护容器名，以及依赖 SurrealDB 的已退役设计稿 `docs/design/superagent-kb.md` 都删掉。统计投影 2.10.1 已退役；要重新启用必须单独起库并显式配置，没有默认 endpoint。
 
+### 修复
+- **客户端目录写不进去时，`xylem tui` 不再退出**：把网关地址记到客户端目录的 `tui-gateway` 失败（目录属于别的用户、只读挂载、容器里）原来会让命令直接报 `permission denied` 退出，`--gateway` 和在地址框里手输地址两条路都一样。现在只打一行警告，本次照样用这个地址；空地址、非 http/https 的地址仍然拒绝、不写文件。
+
 ## [2.10.2] - 2026-12-15
 
 ### 新增

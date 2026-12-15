@@ -96,7 +96,7 @@ created_at: 2026-12-10T00:10:30Z
 |---|---|
 | `--gateway` | 网关地址。指定一次会记住，下次可省略；再指定就修改。地址框可以粘贴 |
 
-`xylem tui` 把记住的地址写在客户端目录的 `tui-gateway`（权限 0600）。客户端目录依次是 `XYLEM_CLIENT_DIR`、`XYLEM_CONFIG_DIR`、`~/.xylem/tui`。这个文件不写进 `config.json`，也不写进 `credentials.json`。
+`xylem tui` 把记住的地址写在客户端目录的 `tui-gateway`（权限 0600）。客户端目录依次是 `XYLEM_CLIENT_DIR`、`XYLEM_CONFIG_DIR`、`~/.xylem/tui`。这个文件不写进 `config.json`，也不写进 `credentials.json`。客户端目录写不进去时（目录属于别的用户、只读挂载、容器里）只打印一行警告，这次用的地址不算记住，TUI 照常打开——`--gateway` 和地址框里手输的地址都是这样。
 
 没写过 `--gateway`、也没有记住的地址时，用 `XYLEM_GATEWAY_URL`，否则 `http://127.0.0.1:10178`。这两种默认不会写入 `tui-gateway`。环境变量不会改掉已经记住的地址。`http://host:10178` 和 `host:10178` 记成同一个地址。空地址，或规范化之后不是 http/https 的地址，不会写入，TUI 也不会打开。
 

@@ -32,6 +32,9 @@ bumps, CI, docs and refactors wait for the next version). See `docs/dev/release.
 - **`chown … || true` is retired.** A wrong owner now stops the container instead of being "fixed up" and left running.
 - **SurrealDB leftovers are gone.** The `XYLEM_SURREAL_*` documentation, the `xylem-gateway-surrealdb-1` protected container name, and `docs/design/superagent-kb.md` (a retired design that depended on SurrealDB) are deleted. The statistics projection was retired in 2.10.1; re-enabling it requires a separately run database and explicit configuration — there is no default endpoint.
 
+### Fixed
+- **`xylem tui` no longer exits when the client directory cannot be written.** Failing to store the gateway address in `tui-gateway` (the directory belongs to another user, is a read-only mount, or is a container volume) used to abort the command with `permission denied`, both for `--gateway` and for an address typed into the address box. It now prints one warning and uses that address for this run; an empty or non-http(s) address is still refused and nothing is written.
+
 ## [2.10.2] - 2026-12-15
 
 ### Added
