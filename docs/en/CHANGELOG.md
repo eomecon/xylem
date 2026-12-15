@@ -12,12 +12,14 @@ bumps, CI, docs and refactors wait for the next version). See `docs/dev/release.
 
 ## [Unreleased]
 
+## [2.10.1] - 2026-12-15
+
 ### Added
 - **The install script can start the gateway** (`scripts/install.sh`, `scripts/install.ps1`): positional words `gateway` and `docker` combine with `--repo` and a `vX.Y.Z` version in any order. With neither word, the script still only installs the CLI and prints `xylem serve` / `tui` / `status`. `gateway` then runs `xylem serve` in the foreground (host port `XYLEM_PORT`, default 10178; data directory `XYLEM_HOME`, default `~/.xylem`). `docker`, or `gateway docker`, installs the host CLI and then runs the gateway in Docker: it downloads the Linux release archive for this machine's architecture, writes a temporary Alpine Dockerfile that only copies that binary, and `docker build`s / `docker run -d`s it locally (the container listens on 10178, the data directory is mounted at `/home/xylem/.xylem` with `HOME` and `XYLEM_CONFIG_DIR` set there; Linux and macOS run as the host uid:gid). The local tag defaults to `xylem-gateway:stable` (`XYLEM_IMAGE` overrides it). No clone, no compile, no push. If the host port is taken, the script names that port and exits without stopping or removing containers. On Windows, if a POSIX uid/gid is not available, the script says so and does not invent one. `XYLEM_INSTALL_DRY_RUN=1` exits after parsing arguments.
 
 ### Removed
 - **Execution trajectories and the knowledge base are gone.** The gateway no longer writes `trajectory.jsonl`, backfills `step_event`, or trims that file by `retention_days` at startup. `POST /api/knowledge/query` and the pre-request injection of past fixes are gone too. A leftover `trajectory` or `knowledge` section in an old config is ignored on load and dropped on the next save; it does not stop startup.
-- **SurrealDB is gone.** Config, the request ledger, cooldown, execution trajectories and knowledge queries now use local files only (`config.json`, `stats.jsonl`, cooldown, `trajectory.jsonl`). A leftover `storage.surrealdb` section in an old file is ignored on load and dropped on the next save; it does not stop startup. Device-login tokens are written to `auth_tokens.json` in the config directory (mode 0600), so the console can still list and revoke them after a restart.
+- **SurrealDB is gone.** Config, the request ledger and cooldown now use local files only (`config.json`, `stats.jsonl`, cooldown). A leftover `storage.surrealdb` section in an old file is ignored on load and dropped on the next save; it does not stop startup. Device-login tokens are written to `auth_tokens.json` in the config directory (mode 0600), so the console can still list and revoke them after a restart.
 - **The toolkit is gone.** `/api/toolkit`, `/api/toolkit/upload`, `/api/toolkit/sync`, `/api/toolkit/{name}`, `/api/route` and the `xylem toolkit` CLI are no longer provided. The console settings page no longer shows a toolkit section.
 
 ## [2.10.0] - 2026-12-13

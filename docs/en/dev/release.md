@@ -34,6 +34,10 @@ number of numeric parts, so three-part versions compare correctly with no code c
 - Four-part versions `MAJOR.MINOR.PATCH.BUILD` stopped at 2.6.0; use three parts, `MAJOR.MINOR.PATCH`.
 - The decision order is unchanged: top-down, one part per release.
 
+## Version lines (revised 2026-12-15)
+
+From `2.10.0` until `3.0.0`, the middle part stays at `10`. Each release that actually ships increments only the last part: `2.10.1`, `2.10.2`, then `2.10.10`, `2.10.100`. No zero-padding, so never `2.10.01`. `2.x` still promises no compatibility, so removals go in the last part too, and do not bump the middle part. The middle part moves when this generation ends; the stable line is `3.0.0`. One release moves one part. From this release on, this section replaces the table row that sent 2.x breaking changes through MINOR.
+
 ## Open question: Go module shape (deferred to 3.0 planning)
 
 Current state, recorded for that decision:
