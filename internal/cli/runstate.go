@@ -12,7 +12,6 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -78,11 +77,11 @@ var (
 )
 
 func gatewayRunPath() string {
-	return filepath.Join(core.ConfigDir(), gatewayRunFile)
+	return core.ClientPath(gatewayRunFile)
 }
 
 func writeGatewayRun(st GatewayRun) error {
-	dir := core.ConfigDir()
+	dir := core.ClientDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
@@ -155,7 +154,7 @@ func defaultPortBusy(port int) (bool, error) {
 
 func isProtectedContainer(name string) bool {
 	switch name {
-	case "xylem-gateway-gateway-1", "xylem-gateway-surrealdb-1", "xylem-kq-db":
+	case "xylem-gateway-gateway-1", "xylem-kq-db":
 		return true
 	default:
 		return false

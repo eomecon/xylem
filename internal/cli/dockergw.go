@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/eomecon/xylem/internal/core"
 	"github.com/eomecon/xylem/internal/i18n"
 	"github.com/eomecon/xylem/internal/release"
 )
@@ -23,9 +24,10 @@ import (
 // `xylem docker` instead of building an image themselves.
 //
 // The container listens on 10178. The host port, data directory, image tag,
-// and uid:gid are the same contract the install script documented: data is
-// mounted at /home/xylem/.xylem, HOME and XYLEM_CONFIG_DIR point there, and
-// the image is built locally from a Linux binary and never pushed.
+// and uid:gid are the same contract the install script documented: the server
+// root (XYLEM_HOME) is mounted at /home/xylem/.xylem, the client root stays
+// outside it, and the image is built locally from a Linux binary and never
+// pushed.
 // A Linux host copies its own binary. Any other host downloads the matching
 // Linux release archive and checks checksums.txt before the image is built.
 
@@ -85,14 +87,10 @@ func DefaultDockerImage() string {
 	return "xylem-gateway:stable"
 }
 
+// DefaultDataDir is the server root the container mounts: the manifest's
+// XYLEM_HOME (or XYLEM_SERVER_DIR), falling back to the legacy ~/.xylem.
 func DefaultDataDir() string {
-	if d := strings.TrimSpace(os.Getenv("XYLEM_HOME")); d != "" {
-		return d
-	}
-	if home, err := os.UserHomeDir(); err == nil && home != "" && home != "/" {
-		return filepath.Join(home, ".xylem")
-	}
-	return ".xylem"
+	return core.ServerDir()
 }
 
 func defaultDockerCombined(args ...string) ([]byte, error) {
@@ -342,7 +340,8 @@ func dockerRunArgs(st GatewayRun) ([]string, error) {
 		"--restart", "unless-stopped",
 		"--label", gatewayLabelKey + "=1",
 		"-e", "HOME=/home/xylem",
-		"-e", "XYLEM_CONFIG_DIR=/home/xylem/.xylem",
+		"-e", "XYLEM_HOME=/home/xylem/.xylem",
+		"-e", "XYLEM_CLIENT_DIR=/home/xylem/client",
 		"-p", fmt.Sprintf("%d:%d", st.HostPort, containerListenPort),
 		"-v", st.DataDir + ":/home/xylem/.xylem",
 	}

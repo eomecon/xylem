@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -281,33 +280,17 @@ func LoadRegistry(path string) (*ModelRegistry, error) {
 	return reg, nil
 }
 
-// ConfigDir returns the directory holding runtime state (config.json,
-// stats.jsonl, cooldown.json, credentials). Mode 0700.
-//
-// Resolution order matters for containers: a uid with no passwd entry can
-// make HOME "/" and would send config writes to the filesystem root. An
-// explicit XYLEM_CONFIG_DIR wins, so the compose stack pins the mount path
-// and never depends on HOME semantics. XYLEM_HOME is the user's explicit data
-// directory (e.g. ~/.xylem-verify for isolation), so it beats UserHomeDir().
-func ConfigDir() string {
-	if d := strings.TrimSpace(os.Getenv("XYLEM_CONFIG_DIR")); d != "" {
-		return d
-	}
-	if d := strings.TrimSpace(os.Getenv("XYLEM_HOME")); d != "" {
-		return d
-	}
-	if home, err := os.UserHomeDir(); err == nil && home != "" && home != "/" {
-		return filepath.Join(home, ".xylem")
-	}
-	return ".xylem"
-}
+// Registry and stats files are server state: they live in ServerDir(), which
+// comes from the deployment manifest (XYLEM_HOME). Client files (credentials,
+// tui-gateway, agent.yaml, models.json) live in ClientDir() instead — see
+// roots.go for the split and the legacy fallback.
 
-// DefaultRegistryPath precedence: AI_GATEWAY_CONFIG > ~/.xylem/config.json.
+// DefaultRegistryPath precedence: AI_GATEWAY_CONFIG > <ServerDir>/config.json.
 func DefaultRegistryPath() string {
 	if p := os.Getenv("AI_GATEWAY_CONFIG"); p != "" {
 		return p
 	}
-	return filepath.Join(ConfigDir(), "config.json")
+	return filepath.Join(ServerDir(), "config.json")
 }
 
 // StatsPath returns the JSONL file used for persisted request statistics.
@@ -315,12 +298,12 @@ func StatsPath() string {
 	if p := os.Getenv("XYLEM_STATS"); p != "" {
 		return p
 	}
-	return filepath.Join(ConfigDir(), "stats.jsonl")
+	return filepath.Join(ServerDir(), "stats.jsonl")
 }
 
-// MigrateLegacyConfig brings older config layouts to ~/.xylem/config.json.
+// MigrateLegacyConfig brings older config layouts to <ServerDir>/config.json.
 // Candidates, in order:
-//  1. ~/.xylem/config.jsonl (short-lived JSONL experiment) - converted back to JSON
+//  1. <ServerDir>/config.jsonl (short-lived JSONL experiment) - converted back to JSON
 //  2. repo-root config.json (legacy location) - copied as-is
 //
 // Only applies to the default path and only when the target is absent; returns
@@ -330,7 +313,7 @@ func MigrateLegacyConfig() string {
 	if _, err := os.Stat(dst); err == nil {
 		return ""
 	}
-	if data, err := os.ReadFile(filepath.Join(ConfigDir(), "config.jsonl")); err == nil {
+	if data, err := os.ReadFile(filepath.Join(ServerDir(), "config.jsonl")); err == nil {
 		cf, perr := parseConfigJSONL(data)
 		if perr == nil {
 			if out, merr := marshalConfig(cf); merr == nil {

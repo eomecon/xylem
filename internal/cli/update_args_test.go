@@ -319,7 +319,7 @@ func TestUpgradeGatewaySkipsUnconfirmedAndProtected(t *testing.T) {
 			t.Fatalf("paths = %v", *paths)
 		}
 	})
-	for _, name := range []string{"xylem-gateway-gateway-1", "xylem-gateway-surrealdb-1", "xylem-kq-db"} {
+	for _, name := range []string{"xylem-gateway-gateway-1", "xylem-kq-db"} {
 		t.Run(name, func(t *testing.T) {
 			out, _ := holdGatewaySideEffects(t)
 			pinVersion(t, "2.0.0")

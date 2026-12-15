@@ -23,7 +23,7 @@ type modelCooldown struct {
 	HardReason string    `json:"hard_reason"` // 401/403/429/402 的原因描述
 }
 
-// cooldownFile 是持久化到 ~/.xylem/cooldown.json 的形状。
+// cooldownFile 是持久化到 <ServerDir>/cooldown.json 的形状。
 type cooldownFile struct {
 	Version  int                      `json:"version"`
 	Cooldown map[string]modelCooldown `json:"cooldown"`
@@ -463,7 +463,7 @@ func cooldownPath() string {
 	if p := os.Getenv("XYLEM_COOLDOWN"); p != "" {
 		return p
 	}
-	return filepath.Join(ConfigDir(), "cooldown.json")
+	return filepath.Join(ServerDir(), "cooldown.json")
 }
 
 // CooldownConfig 是配置文件的冷却配置形状。

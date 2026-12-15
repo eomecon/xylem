@@ -350,6 +350,7 @@ func TestGatewayLogFollowsConfigDir(t *testing.T) {
 	homeDir := t.TempDir()
 	t.Setenv("XYLEM_CONFIG_DIR", configDir)
 	t.Setenv("XYLEM_HOME", homeDir)
+	t.Setenv("XYLEM_CLIENT_DIR", "")
 	portBusyFn = func(port int) (bool, error) {
 		if port == 10178 || port == 10179 {
 			t.Fatal("checked a live gateway port")
@@ -367,13 +368,17 @@ func TestGatewayLogFollowsConfigDir(t *testing.T) {
 	if got != filepath.Join(configDir, gatewayLogFile) {
 		t.Fatalf("log = %s", got)
 	}
+	// Without XYLEM_CONFIG_DIR the log belongs to the client root, not to the
+	// server data directory: XYLEM_HOME must not pull it back.
 	t.Setenv("XYLEM_CONFIG_DIR", "")
+	t.Setenv("HOME", homeDir)
 	got = ""
 	if err := StartBackgroundGateway(":19992"); err == nil {
 		t.Fatal("spawn error was ignored")
 	}
-	if got != filepath.Join(homeDir, gatewayLogFile) {
-		t.Fatalf("home log = %s", got)
+	want := filepath.Join(homeDir, ".xylem", "tui", gatewayLogFile)
+	if got != want {
+		t.Fatalf("client log = %s, want %s", got, want)
 	}
 }
 

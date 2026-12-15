@@ -54,7 +54,7 @@
 # The tarball is verified against the release's checksums.txt before anything is
 # written to the install directory. Windows uses install.ps1 instead.
 # This script never stops or removes containers. In particular it does not touch
-# xylem-gateway-gateway-1, xylem-gateway-surrealdb-1, or xylem-kq-db.
+# xylem-gateway-gateway-1 or xylem-kq-db.
 set -eu
 
 repo_name=""

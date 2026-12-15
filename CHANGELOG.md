@@ -12,6 +12,26 @@
 
 ## [未发布]
 
+### 新增
+- **部署只有一条路径 `make deploy`**：读 `deploy/env/<env>.env` → 构建 → 打 `<version>` 与 `stable` 两个 tag → `compose up -d` → 等 `/health` → 核三条铁律 → 成功把本次镜像写进 `<XYLEM_HOME>/.last-good`，任一步失败自动用 `.last-good` 回滚并说明原因。`FRESH=1` 供首次安装跳过回滚，`SKIP_BUILD=1` 供排障，路径与校验都不变。`make stable-docker` / `make dev-docker` 保留为旧名字，内部走同一条路径。
+- **一份清单 `deploy/env/prod.env` 与 `deploy/env/dev.env`**：写死 `HOST_UID`、`HOST_GID`、`XYLEM_PORT`、`XYLEM_HOME`、`XYLEM_IMAGE`、`COMPOSE_PROJECT_NAME`（prod 1001/1001/10178/`/data/xylem/prod`/`xylem-gateway:stable`/`xylem-gateway`，dev 1001/1001/10179/`/data/xylem/dev`/`xylem-gateway:dev`/`xylem-verify`）。compose 与 Makefile 都从这里取，缺一项就失败。新增 `make bootstrap-dirs` 一次性建目录并设属主。
+- **启动即校验三条铁律**：容器 entrypoint 校验挂载目录属主等于 `HOST_UID`、容器内 `xylem version` 等于构建时写入的版本，不满足就打印两者的 uid/版本并退出；`make deploy` 另外校验端口占用者的 compose project 属于本环境，以及容器内版本 == 版本 tag == `xylem.version` label、`xylem.git-sha` label == 构建时的 HEAD。
+- **客户端与服务端分成两个数据根**：`ClientDir()` 默认 `~/.xylem/tui`（`XYLEM_CLIENT_DIR` 覆盖，旧的 `XYLEM_CONFIG_DIR` 只作用于它），放 `credentials.json`、`tui-gateway`、`agent.yaml`、`models.json`；`ServerDir()` 取部署清单的 `XYLEM_HOME`（`XYLEM_SERVER_DIR` 可覆盖），放 `config.json`、`stats.jsonl`、`cooldown.json`、`auth_tokens.json`。客户端目录不可写不影响服务端；服务端目录不可写时只读命令照常能跑。
+- **`xylem migrate-data [--apply]`**：默认 dry-run，打印 源 → 目标 → 动作 对照表；`--apply` 才动磁盘。同名文件不覆盖，`trajectory.jsonl`、`config.json.bak-*` 等遗留文件只列出。幂等，可重复跑。
+- **旧布局仍可读**：新位置没有时回退读 `~/.xylem` 根下的旧文件（只读），写入只写新位置；启动时打一行提示运行 `xylem migrate-data`。
+
+### 变更
+- **正式数据不再挂在别人 home 下**：prod 用 `/data/xylem/prod`，dev 用 `/data/xylem/dev`；`make dev` / `make tui` / `make status` / `make stable` 都跟着改，端口仍在 10179 / 10178。
+- **`xylem gateway` / `xylem docker` 标为开发机自用**：`--help`、`cmd.long` 与 `docs/guide/cli.md` 写明正式部署用 `make deploy`；两个命令本身仍按宿主 uid 与 `XYLEM_HOME`/`XYLEM_PORT` 工作。
+- **镜像版本号写对**：Dockerfile 的 `-ldflags` 指向 `internal/version.Version`（原来指向不存在的符号），容器内 `xylem version` 与 tag 版本一致。
+- **容器显式两个根**：`XYLEM_HOME`（服务端根）与 `XYLEM_CLIENT_DIR` 都写进 compose 和 `xylem docker`，客户端根不再落在挂载目录里。
+- **`make deploy` 自证**：结束打印 env 文件、镜像 tag、git sha、数据目录与属主；部署只认发布镜像与清单，工作目录里的 compose/代码版本不参与。
+
+### 移除
+- **裸 `docker compose up` 退役**：compose 里不再有 `${HOST_UID:-1000}`、`${XYLEM_HOME:-${HOME}/.xylem}` 这类回退默认值，缺 env 文件就直接报错。`.env.example`、`docker-compose.verify.yml` 删除。
+- **`chown … || true` 退役**：属主不对时容器不再改属主也不再继续启动，直接退出。
+- **SurrealDB 残留清干净**：`XYLEM_SURREAL_*` 说明、`xylem-gateway-surrealdb-1` 这个受保护容器名，以及依赖 SurrealDB 的已退役设计稿 `docs/design/superagent-kb.md` 都删掉。统计投影 2.10.1 已退役；要重新启用必须单独起库并显式配置，没有默认 endpoint。
+
 ## [2.10.2] - 2026-12-15
 
 ### 新增

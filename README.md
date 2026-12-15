@@ -91,7 +91,9 @@ Windows takes the same two words (`docker` also builds that local image from the
 
 `XYLEM_PORT` sets the host port (default 10178), `XYLEM_HOME` sets the data directory (default `~/.xylem`), and `XYLEM_IMAGE` sets the local image tag (default `xylem-gateway:stable`). If the port is already in use, the script names that port and exits without stopping existing containers.
 
-If you already have the repository, `make stable-docker` still starts the production stack, and `make dev` runs a local binary on `:10179` with data in `~/.xylem-verify`.
+If you already have the repository, `make deploy` deploys the production stack from `deploy/env/prod.env`
+(data in `/data/xylem/prod`), and `make dev` runs a local binary on `:10179` with data in `/data/xylem/dev`.
+Defaults live only in `deploy/env/*.env`.
 
 ## Documentation
 

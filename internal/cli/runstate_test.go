@@ -181,7 +181,7 @@ func TestStoppedContainerIsNotStarted(t *testing.T) {
 func TestProtectedContainerIsNotTouched(t *testing.T) {
 	saveHooks(t)
 	useConfigDir(t)
-	for _, name := range []string{"xylem-gateway-gateway-1", "xylem-gateway-surrealdb-1", "xylem-kq-db"} {
+	for _, name := range []string{"xylem-gateway-gateway-1", "xylem-kq-db"} {
 		if err := writeGatewayRun(GatewayRun{Kind: kindContainer, Container: name, Image: "xylem-gateway:test", HostPort: 19991, DataDir: t.TempDir()}); err != nil {
 			t.Fatal(err)
 		}

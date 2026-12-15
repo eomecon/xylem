@@ -38,10 +38,15 @@ func newRootCmd() *cobra.Command {
 	root.PersistentPreRun = func(cmd *cobra.Command, args []string) {
 		lang, _ := cmd.Flags().GetString("lang")
 		cli.InitLanguage(lang)
-		// Language may already have been used for Short/Long before parsing; reset it to the final language here
+		// Language may already be used for Short/Long before parsing; reset it to the final language here
 		root.Short = i18n.T("cmd.short")
 		root.Long = i18n.T("cmd.long")
 		refreshCommands(root)
+		// One line on stderr while files still sit in the pre-split directory.
+		// `migrate-data` itself must not print it above its own table.
+		if cmd.Name() != "migrate-data" {
+			cli.WarnLegacyLayout()
+		}
 	}
 	root.PersistentFlags().String("lang", "", i18n.T("cmd.flag_lang"))
 
@@ -89,7 +94,7 @@ func newRootCmd() *cobra.Command {
 
 	loginCmd := &cobra.Command{
 		Use:                "login",
-		Short:              "设备码登录网关，token 存入 ~/.xylem/credentials.json",
+		Short:              "设备码登录网关，token 存入 ~/.xylem/tui/credentials.json",
 		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if code := cli.RunLogin(args); code != 0 {
@@ -151,6 +156,18 @@ func newRootCmd() *cobra.Command {
 		},
 	}
 	root.AddCommand(setup)
+
+	root.AddCommand(&cobra.Command{
+		Use:                "migrate-data",
+		Short:              i18n.T("cmd.migrate.short"),
+		DisableFlagParsing: true, // --apply is parsed by cli.RunMigrateData
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if code := cli.RunMigrateData(args); code != 0 {
+				os.Exit(code)
+			}
+			return nil
+		},
+	})
 
 	root.AddCommand(&cobra.Command{
 		Use:   "status",
