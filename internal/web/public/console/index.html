@@ -151,8 +151,8 @@ try{var sb=localStorage.getItem('xylem.sidebar');document.documentElement.setAtt
           <option value="">手动输入…</option>
         </select>
         <label class="sr-only" for="mName">手动输入模型名称</label>
-        <input id="mName" placeholder="gpt-4o-mini" style="display:none;margin-top:8px;">
-        <p class="field-hint">窗口、输出与图像能力按模型名称自动补全，无需填写</p>
+        <input id="mName" placeholder="gpt-4o-mini" style="margin-top:8px;">
+        <p class="field-hint">从列表选择，或直接填写模型名称。窗口、输出与图像能力按名称自动补全。</p>
       </div>
     </div>
     <details class="adv">
@@ -283,6 +283,15 @@ try{var sb=localStorage.getItem('xylem.sidebar');document.documentElement.setAtt
       <div id="providerFormError" class="error" role="alert"></div>
     </div>
     <div class="drawer-foot">
+      <div class="field" id="testModelField" hidden>
+        <label for="pTestModel">测试模型</label>
+        <select id="pTestModel"></select>
+      </div>
+      <div class="field" id="testCurlField" hidden>
+        <label>等效 curl</label>
+        <div class="code-block" id="testCurlBlock"><span id="testCurlCmd"></span></div>
+        <p class="field-hint">命令里的密钥默认是 $API_KEY。点「显示」后，才会把当前填写的密钥写进去。已保存的密钥不会读出来。</p>
+      </div>
       <div id="testResult" class="test-result" role="status"></div>
       <div class="drawer-foot__row">
         <button class="btn btn--secondary" id="btnTestProvider" type="button">测试连接</button>

@@ -821,6 +821,33 @@ table.stat-table {
   padding: var(--s-4) var(--s-5) var(--s-5);
   border-top: 1px solid var(--line);
 }
+#testModelField { margin-bottom: var(--s-3); }
+#testCurlField { margin-bottom: var(--s-3); }
+#testCurlBlock { align-items: flex-start; margin-top: 0; }
+#testCurlCmd { flex: 1; min-width: 0; white-space: pre-wrap; }
+#testCurlBlock .copy-btn { flex: none; }
+.test-result:empty { display: none; }
+.test-result:not(:empty) {
+  display: block;
+  margin-bottom: var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-md);
+  border-left: 2px solid var(--line-strong);
+  background: var(--bg);
+  color: var(--text-2);
+  font-size: var(--t-small);
+  line-height: 1.5;
+}
+.test-result.is-ok {
+  color: var(--green);
+  border-left-color: var(--green);
+  background: color-mix(in oklab, var(--green) 14%, transparent);
+}
+.test-result.is-error {
+  color: var(--danger);
+  border-left-color: var(--danger);
+  background: color-mix(in oklab, var(--danger) 14%, transparent);
+}
 .drawer-foot__row {
   display: flex;
   align-items: center;

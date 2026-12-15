@@ -142,6 +142,10 @@ type ChatRequest struct {
 	// SessionKey is an explicit session identifier for the loop breaker. Set from the
 	// X-Session-ID / x-opencode-session headers by the handler layer.
 	SessionKey string `json:"-"`
+	// SessionHeader is the inbound session header name. Empty when the client
+	// sent none. Copied onto the request log; the gateway's generated
+	// x-opencode-session is not this value.
+	SessionHeader string `json:"-"`
 	// BreakerOff is true when the client sent X-Xylem-Breaker: off, disabling the loop
 	// breaker for this request.
 	BreakerOff bool `json:"-"`

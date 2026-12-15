@@ -2,7 +2,10 @@ package core
 
 import (
 	"encoding/json"
+	"fmt"
+	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,6 +50,10 @@ type RequestLog struct {
 	// Breaker is the loop-breaker rule that intercepted this request ("loop" when 4 consecutive
 	// identical tool calls were detected). Empty when the breaker did not fire.
 	Breaker string `json:"breaker,omitempty"`
+	// SessionHeader is the inbound session header name (for example
+	// X-Opencode-Session). Empty when the client sent none. A random
+	// x-opencode-session the gateway mints later for upstream is not recorded.
+	SessionHeader string `json:"session_header,omitempty"`
 }
 
 // IntentStat aggregates one intent's traffic. Every ratio the console shows has its numerator here
@@ -74,16 +81,26 @@ type IntentStatView struct {
 }
 
 // CacheStatView is one row of the per-provider / per-model cache breakdown.
-// HitRate is cached_in / prompt_tokens; 0 when prompt_tokens is 0.
+// HitRate is cumulative cached_in / prompt_tokens; 0 when prompt_tokens is 0.
 // CacheWrite is the total tokens written into the upstream cache on misses.
+// The recent_* fields and HeaderRate cover only the in-memory recent window
+// (statsRecent). Warning is empty, "session_header", or "low_hit".
 type CacheStatView struct {
-	Name         string  `json:"name"`
-	Requests     int64   `json:"requests"`
-	HitRequests  int64   `json:"hit_requests"`
-	CachedIn     int64   `json:"cached_in"`
-	CacheWrite   int64   `json:"cache_write"`
-	PromptTokens int64   `json:"prompt_tokens"`
-	HitRate      float64 `json:"hit_rate"`
+	Name               string  `json:"name"`
+	Requests           int64   `json:"requests"`
+	HitRequests        int64   `json:"hit_requests"`
+	CachedIn           int64   `json:"cached_in"`
+	CacheWrite         int64   `json:"cache_write"`
+	PromptTokens       int64   `json:"prompt_tokens"`
+	HitRate            float64 `json:"hit_rate"`
+	RecentRequests     int     `json:"recent_requests"`
+	RecentPromptTokens int     `json:"recent_prompt_tokens"`
+	RecentCachedIn     int     `json:"recent_cached_in"`
+	RecentCacheWrite   int     `json:"recent_cache_write"`
+	RecentHitRate      float64 `json:"recent_hit_rate"`
+	HeaderRate         float64 `json:"header_rate"`
+	Warning            string  `json:"warning,omitempty"`
+	WarningText        string  `json:"warning_text,omitempty"`
 }
 
 type StatsSnapshot struct {
@@ -476,6 +493,9 @@ func RecordRequest(req *ChatRequest, resp *ChatResponse, err error, d time.Durat
 	if req != nil && req.Breaker != "" {
 		l.Breaker = req.Breaker
 	}
+	if req != nil {
+		l.SessionHeader = req.SessionHeader
+	}
 	recordStat(l)
 }
 
@@ -618,6 +638,9 @@ func minInt(a, b int) int {
 // GetStats returns cumulative counters and recent request logs.
 func GetStats() StatsSnapshot {
 	ensureStats()
+	// Read base URLs before statsMu. Request handling holds the registry lock
+	// and records stats only after releasing it, so this order does not invert.
+	bases := providerBaseURLs()
 	statsMu.Lock()
 	defer statsMu.Unlock()
 	cp := func(m map[string]int64) map[string]int64 {
@@ -646,6 +669,8 @@ func GetStats() StatsSnapshot {
 	copy(recent, statsRecent)
 	cacheProvViews := buildCacheViews(cacheByProv)
 	cacheModelViews := buildCacheViews(cacheByModel)
+	annotateCacheWarnings(cacheProvViews, statsRecent, false, bases)
+	annotateCacheWarnings(cacheModelViews, statsRecent, true, bases)
 	var health map[string]HealthView
 	if reg := loadRegistry(); reg != nil {
 		raw := reg.getHealthStats()
@@ -711,4 +736,206 @@ func buildCacheViews(m map[string]*cacheAcc) []CacheStatView {
 		}
 	}
 	return out
+}
+
+// Recent-window cache warnings. Cumulative hit rate is diluted by traffic from
+// before a client fix, so the warning looks only at statsRecent.
+const (
+	cacheWarnMinRequests     = 20
+	cacheWarnMinPromptTokens = 100000
+	cacheWarnOpenCodeHit     = 0.90
+	cacheWarnMissingHeader   = 0.50
+	cacheWarnLowHitRate      = 0.60
+)
+
+const (
+	cacheWarnSessionHeader = "session_header"
+	cacheWarnLowHit        = "low_hit"
+)
+
+// cacheWindow is one provider's or model's slice of the recent request window.
+type cacheWindow struct {
+	requests     int
+	promptTokens int
+	cachedIn     int
+	cacheWrite   int
+	withHeader   int
+}
+
+func (w cacheWindow) hitRate() float64 {
+	if w.promptTokens <= 0 {
+		return 0
+	}
+	return float64(w.cachedIn) / float64(w.promptTokens)
+}
+
+func (w cacheWindow) headerRate() float64 {
+	if w.requests <= 0 {
+		return 0
+	}
+	return float64(w.withHeader) / float64(w.requests)
+}
+
+// isOpenCodeRelay reports whether traffic for this provider is an OpenCode relay.
+// provider is the provider name. baseURL is that provider's base URL or a bare
+// host; empty means judge by name only. opencode.ai and its subdomains count.
+func isOpenCodeRelay(provider, baseURL string) bool {
+	if strings.EqualFold(provider, "opencode") {
+		return true
+	}
+	host := hostOfBase(baseURL)
+	if host == "" {
+		return false
+	}
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	return host == "opencode.ai" || strings.HasSuffix(host, ".opencode.ai")
+}
+
+// hostOfBase returns the host of a base URL or a bare host[:port][/path].
+func hostOfBase(baseURL string) string {
+	s := strings.TrimSpace(baseURL)
+	if s == "" {
+		return ""
+	}
+	if !strings.Contains(s, "://") {
+		s = "https://" + s
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
+}
+
+func cacheKeyProvider(name string, modelRow bool) string {
+	if !modelRow {
+		return name
+	}
+	if i := strings.IndexByte(name, '/'); i > 0 {
+		return name[:i]
+	}
+	return name
+}
+
+func cacheKeySubject(name string, modelRow bool) string {
+	if !modelRow {
+		return name
+	}
+	if i := strings.IndexByte(name, '/'); i >= 0 && i+1 < len(name) {
+		return name[i+1:]
+	}
+	return name
+}
+
+func formatCachePct(rate float64) string {
+	return fmt.Sprintf("%d%%", int(math.Round(rate*100)))
+}
+
+// decideCacheWarning classifies one recent window.
+// provider is the provider name (the provider segment of a model row).
+// subject is the name written into the warning (provider name, or model name).
+// baseURL is that provider's base URL or host; empty means name-only.
+// A window that has not observed cache tokens is not warned: the upstream may
+// not report a cache at all. OpenCode that already matches session_header does
+// not also match low_hit.
+func decideCacheWarning(provider, subject, baseURL string, w cacheWindow) (string, string) {
+	if w.requests < cacheWarnMinRequests || w.promptTokens < cacheWarnMinPromptTokens {
+		return "", ""
+	}
+	if w.cachedIn == 0 && w.cacheWrite == 0 {
+		return "", ""
+	}
+	hit := w.hitRate()
+	if isOpenCodeRelay(provider, baseURL) {
+		missing := 1 - w.headerRate()
+		if hit < cacheWarnOpenCodeHit && missing >= cacheWarnMissingHeader {
+			return cacheWarnSessionHeader, fmt.Sprintf(
+				"%s 最近缓存命中率 %s，无会话头的请求占 %s。Hermes 的 providers.xylem 要有 session_affinity_header: x-opencode-session，改完需重启 hermes-gateway。",
+				subject, formatCachePct(hit), formatCachePct(missing))
+		}
+		return "", ""
+	}
+	if (w.cachedIn > 0 || w.cacheWrite > 0) && hit < cacheWarnLowHitRate {
+		return cacheWarnLowHit, fmt.Sprintf("%s 最近缓存命中率 %s。", subject, formatCachePct(hit))
+	}
+	return "", ""
+}
+
+// cacheRowWarning is decideCacheWarning for a cache table row. name is the
+// provider, or provider/model when modelRow is set.
+func cacheRowWarning(name, baseURL string, modelRow bool, w cacheWindow) (string, string) {
+	return decideCacheWarning(cacheKeyProvider(name, modelRow), cacheKeySubject(name, modelRow), baseURL, w)
+}
+
+// providerBaseURLs snapshots provider name → base URL. A missing registry
+// yields nil, and the warning then judges by name only.
+func providerBaseURLs() map[string]string {
+	reg := loadRegistry()
+	if reg == nil {
+		return nil
+	}
+	reg.mu.RLock()
+	defer reg.mu.RUnlock()
+	if len(reg.Providers) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(reg.Providers))
+	for name, p := range reg.Providers {
+		if p == nil {
+			continue
+		}
+		out[name] = p.BaseURL
+	}
+	return out
+}
+
+// annotateCacheWarnings fills the recent-window fields on views from recent.
+// modelRow selects the provider/model key. Empty providers are skipped.
+// bases maps a provider name to its base URL; a missing entry is name-only.
+func annotateCacheWarnings(views []CacheStatView, recent []RequestLog, modelRow bool, bases map[string]string) {
+	acc := make(map[string]*cacheWindow, len(views))
+	for i := range recent {
+		l := &recent[i]
+		if l.Provider == "" {
+			continue
+		}
+		key := l.Provider
+		if modelRow {
+			if l.Model == "" {
+				continue
+			}
+			key = l.Provider + "/" + l.Model
+		}
+		w := acc[key]
+		if w == nil {
+			w = &cacheWindow{}
+			acc[key] = w
+		}
+		w.requests++
+		w.promptTokens += l.TokensIn
+		w.cachedIn += l.CachedIn
+		w.cacheWrite += l.CacheWrite
+		if l.SessionHeader != "" {
+			w.withHeader++
+		}
+	}
+	for i := range views {
+		v := &views[i]
+		w := cacheWindow{}
+		if got := acc[v.Name]; got != nil {
+			w = *got
+		}
+		provider := cacheKeyProvider(v.Name, modelRow)
+		base := ""
+		if bases != nil {
+			base = bases[provider]
+		}
+		v.RecentRequests = w.requests
+		v.RecentPromptTokens = w.promptTokens
+		v.RecentCachedIn = w.cachedIn
+		v.RecentCacheWrite = w.cacheWrite
+		v.RecentHitRate = w.hitRate()
+		v.HeaderRate = w.headerRate()
+		v.Warning, v.WarningText = decideCacheWarning(provider, cacheKeySubject(v.Name, modelRow), base, w)
+	}
 }

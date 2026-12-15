@@ -59,10 +59,23 @@ func extractSessionKey(r *http.Request) string {
 	return ""
 }
 
+// extractSessionHeaderName returns the inbound session header name, or "" when
+// the client sent none. The name is what the stats window counts; a random
+// value the gateway adds later for upstream does not pass through here.
+func extractSessionHeaderName(r *http.Request) string {
+	for _, h := range sessionHeaders {
+		if v := r.Header.Get(h); v != "" {
+			return h
+		}
+	}
+	return ""
+}
+
 // applyBreakerHeaders copies the loop-breaker request knobs — session identity
 // and the client-side opt-out — from the HTTP request onto a decoded request.
 func applyBreakerHeaders(r *http.Request, req *core.ChatRequest) {
 	req.SessionKey = extractSessionKey(r)
+	req.SessionHeader = extractSessionHeaderName(r)
 	if strings.EqualFold(r.Header.Get("X-Xylem-Breaker"), "off") {
 		req.BreakerOff = true
 	}
@@ -224,8 +237,10 @@ func UpdateProvider(w http.ResponseWriter, r *http.Request, name string) {
 }
 
 // TestProvider POST /api/providers/:name/test
+// Optional query model= selects which configured model to probe.
+// Without it, the provider's first enabled model is used.
 func TestProvider(w http.ResponseWriter, r *http.Request, name string) {
-	result, err := core.TestProvider(name)
+	result, err := core.TestProvider(name, r.URL.Query().Get("model"))
 	if err != nil {
 		writeJSON(w, core.ErrStatus(err), core.ErrorResponse(err))
 		return
