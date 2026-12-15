@@ -434,30 +434,11 @@ version/platform/model/flag data — never prompts.
   source/client, `openai-gpt`/`gpt-4o`) to the real `~/.xylem/stats.jsonl` — 49 junk rows accumulated
   in one day before anyone noticed. When adding handler-level tests in a new package, copy
   `testmain_test.go`; after a full run, `wc -l` the real ledger twice to prove it did not grow.
-- **The database is authoritative for config, device tokens and toolkit bodies** (`config` /
-  `auth_token` / `toolkit_skill`). Files are mirrors and import sources; `stats.jsonl` stays a file
-  ledger (high-frequency append). Every DB path must degrade to files so the gateway still boots.
-- **`toolkit/` is one `<name>.xskill` per skill** (`--- xylem-skill v1 ---`, JSON header,
-  `--- body ---`, `:::section id= title= when= always` fences). `catalog.json` and
-  `<name>/SKILL.md` are gone; `readToolkitDir` still accepts the old shape for un-migrated
-  checkouts, but nothing writes it. `toolkit/router/` (a `{{catalog}}` template) and
-  `toolkit/scripts/` are not skills — they stay outside the catalog on purpose.
-- **Migrate with `xylem toolkit convert <dir> [--write] [--prune]`**, dry run by default. The
-  toolkit subcommand sets `DisableFlagParsing`, otherwise cobra rejects `--write` before
-  `RunToolkit` sees it. `Render(Parse(x)) == x` for converted files, so the on-disk hash and
-  the catalog hash agree; hand-written fixtures that are not normalized will fail the
-  single-skill hash check — hash the file, not the render.
-- **`?section=` is deliberately not wired yet.** `Skill.Select(ids...)` exists and the format
-  carries per-section hashes; the endpoint waits until something actually needs it. Do not
-  build a console section tree before the endpoint.
-- **Includes are `[source!]skill#section`, one level only.** `!` cannot appear in a skill name,
-  section id or git URL, so a typo is unambiguous. Fetching is a `Resolver` passed by the
-  caller — the format package has no network code. Expanded sections are `Derived` (Render
-  refuses to write them back) and carry `Source`; a same-id collision with different content
-  is an error, never a silent overwrite.
-- **`POST /api/toolkit/sync` imports even when git fails.** A read-only mount is a normal
-  deployment, so clone/pull failures become `warnings` and the import still runs — otherwise
-  a container can never pick up a toolkit change made on the host.
+- **Files are the only store.** `config.json` is the config. `stats.jsonl` is the request ledger,
+  cooldown is its own file, and device tokens live in `auth_tokens.json` (mode 0600) under the
+  config directory. There is no Surreal client, no toolkit routes or `xylem toolkit` command, and
+  no execution trajectory or knowledge query. A leftover `storage.surrealdb`, `trajectory`, or
+  `knowledge` section in an old config is ignored on load and dropped on the next save.
 - **`cmd | tail -n` swallows the exit code.** `docker compose build … 2>&1 | tail -3 && docker compose
   up -d` tests `tail` (always 0), so a failed build still recreates the container with the *old* image —
   symptom is "I changed the Dockerfile and nothing changed". Use `set -o pipefail`, or verify the new

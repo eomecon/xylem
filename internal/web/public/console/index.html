@@ -134,21 +134,6 @@ try{var sb=localStorage.getItem('xylem.sidebar');document.documentElement.setAtt
           </div>
           <p id="platformKeyHint" class="muted form-hint"></p>
         </section>
-
-        <section class="settings-group">
-          <div class="section-head">
-            <h3 class="card-title">工具包</h3>
-            <div class="section-head__actions">
-              <span class="count-badge" id="skillCount">0</span>
-              <button id="btnSyncToolkit" class="btn btn--secondary btn--sm" type="button">从 GitHub 同步</button>
-              <input type="file" id="fileImport" accept=".json,.md" hidden>
-              <button id="btnChooseFile" class="btn btn--secondary btn--sm" type="button">离线导入</button>
-            </div>
-          </div>
-          <p class="card-desc">当前工具包源目录：<span class="mono" id="toolkitPath">未配置</span></p>
-          <span id="importStatus" class="muted form-hint" role="status"></span>
-          <div id="skillList"><div class="loading">加载中…</div></div>
-        </section>
       </div>
     </div>
   </main>

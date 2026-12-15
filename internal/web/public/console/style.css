@@ -901,52 +901,7 @@ table.stat-table {
   font-size: var(--t-small);
 }
 
-/* ---- toolkit ---- */
-#skillList {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: var(--s-2);
-}
-.skill-card {
-  padding: var(--s-2) 0;
-  border-bottom: 1px solid var(--line);
-}
-.skill-card:last-child { border-bottom: 0; }
-.skill-header {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  flex-wrap: wrap;
-}
-.skill-name {
-  font-weight: 500;
-  color: var(--text-1);
-  font-family: var(--font-mono);
-  font-size: 13px;
-}
-.skill-tier {
-  padding: 1px var(--s-2);
-  border-radius: var(--r-sm);
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--accent);
-  background: color-mix(in oklab, var(--accent) 10%, transparent);
-}
-.skill-desc {
-  margin-top: 2px;
-  font-size: var(--t-small);
-  color: var(--text-3);
-}
-.skill-meta {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  margin-top: var(--s-1);
-  font-size: var(--t-label);
-  color: var(--muted);
-}
-
-/* 设置：两块各自成组。组间距至少是组内两倍，标题用正文标题的字号和颜色。 */
+/* 设置：平台密钥成组。组间距至少是组内两倍，标题用正文标题的字号和颜色。 */
 .settings-page {
   display: flex;
   flex-direction: column;

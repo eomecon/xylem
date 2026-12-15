@@ -2,7 +2,6 @@ package core
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"strings"
 )
@@ -149,15 +148,6 @@ type ChatRequest struct {
 	// Breaker records the breaker rule that intercepted this request (e.g. "loop").
 	// Set by the gateway when the breaker trips; recorded in the stats ledger.
 	Breaker string `json:"-"`
-	// KnowledgeInjected is how many historical fixes were injected into messages before the
-	// upstream call (see internal/core/knowledge.go). 0 = nothing was injected, which is the
-	// behaviour of every request when knowledge.enabled is off.
-	KnowledgeInjected int `json:"-"`
-	// Ctx is the inbound request's context, carried into side lookups (knowledge
-	// injection) so a cancelled request stops querying the database instead of
-	// running the lookup to completion. Set by the HTTP entry points; never
-	// accepted from the client's JSON body.
-	Ctx context.Context `json:"-"`
 }
 
 type Usage struct {

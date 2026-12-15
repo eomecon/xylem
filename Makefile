@@ -149,10 +149,10 @@ clean:
 install-deps:
 	@go version
 
-# 正式栈 (PRODUCTION)：image=xylem-gateway:stable，:10178 / surreal 20202
+# 正式栈 (PRODUCTION)：image=xylem-gateway:stable，网关 :10178
 # 正式环境只认镜像、不 build 源码；这里 build 一份 stable 镜像再起。
 # 项目名固定 xylem-gateway（与主工作区起的正式容器同一个），从 worktree 跑也不会起成新栈。
-# 透传宿主 uid/gid：容器先把 ~/.xylem 属主归位，再降权到同一 uid 运行
+# 透传宿主 uid/gid：容器直接以这个用户启动，写出来的文件属主就是宿主用户。
 export HOST_UID ?= $(shell id -u)
 export HOST_GID ?= $(shell id -g)
 PROD_PROJECT := xylem-gateway
@@ -163,18 +163,17 @@ COMPOSE_BUILD := docker compose -p $(PROD_PROJECT) -f docker-compose.yml -f dock
 IMAGE_STABLE := xylem-gateway:stable
 IMAGE_DEV    := xylem-gateway:dev
 
-## stable-docker: build image + start PRODUCTION stack (image xylem-gateway:stable, :10178/20202)
+## stable-docker: build image + start PRODUCTION stack (image xylem-gateway:stable, :10178)
 stable-docker: .env
 	@mkdir -p $(HOME)/.xylem
 	@if [ ! -f $(HOME)/.xylem/config.json ]; then \
 	  echo "Creating $(HOME)/.xylem/config.json with sample config..."; \
-	  echo '{"storage":{"surrealdb":{"enable":true,"endpoint":"ws://surrealdb:20202","namespace":"xylem","database":"gateway"}}}' > $(HOME)/.xylem/config.json; \
+	  echo '{"providers":[]}' > $(HOME)/.xylem/config.json; \
 	fi
-	XYLEM_IMAGE=$(IMAGE_STABLE) XYLEM_PORT=10178 XYLEM_SURREAL_PORT=20202 $(COMPOSE_BUILD) build
-	XYLEM_IMAGE=$(IMAGE_STABLE) XYLEM_PORT=10178 XYLEM_SURREAL_PORT=20202 $(COMPOSE_BUILD) up -d
+	XYLEM_IMAGE=$(IMAGE_STABLE) XYLEM_PORT=10178 $(COMPOSE_BUILD) build
+	XYLEM_IMAGE=$(IMAGE_STABLE) XYLEM_PORT=10178 $(COMPOSE_BUILD) up -d
 	@echo ""
 	@echo "PROD gateway   http://localhost:10178   (image $(IMAGE_STABLE))"
-	@echo "PROD SurrealDB ws://localhost:20202"
 	@echo "logs: make stable-logs   down: make stable-docker-down"
 
 ## stable-docker-down: stop the production stack (volumes kept)
@@ -197,22 +196,20 @@ stable-restart:
 .env:
 	@if [ ! -f .env ]; then \
 	  echo "Creating .env from .env.example..."; cp .env.example .env; \
-	  echo "Please edit .env to set SURREAL_USER and SURREAL_PASS"; \
 	fi
 
 # ── 验证实例（docker）──────────────────────────────────────────────────
-# -p xylem-verify 隔离项目名；端口 10179/20203、数据 ~/.xylem-verify、卷 surrealdb-data-verify 与正式错开。
+# -p xylem-verify 隔离项目名；端口 10179、数据 ~/.xylem-verify 与正式错开。
 # 镜像固定 xylem-gateway:dev，永不触发 registry 拉取。
 COMPOSE_VERIFY := docker compose -p xylem-verify -f docker-compose.yml -f docker-compose.verify.yml
 
-## dev-docker: build image + start the VERIFY stack (image xylem-gateway:dev, :10179/20203)
+## dev-docker: build image + start the VERIFY stack (image xylem-gateway:dev, :10179)
 dev-docker:
 	@mkdir -p $(HOME)/.xylem-verify
-	XYLEM_IMAGE=$(IMAGE_DEV) XYLEM_HOME=$(HOME)/.xylem-verify XYLEM_PORT=10179 XYLEM_SURREAL_PORT=20203 $(COMPOSE_VERIFY) build
-	XYLEM_IMAGE=$(IMAGE_DEV) XYLEM_HOME=$(HOME)/.xylem-verify XYLEM_PORT=10179 XYLEM_SURREAL_PORT=20203 $(COMPOSE_VERIFY) up -d
+	XYLEM_IMAGE=$(IMAGE_DEV) XYLEM_HOME=$(HOME)/.xylem-verify XYLEM_PORT=10179 $(COMPOSE_VERIFY) build
+	XYLEM_IMAGE=$(IMAGE_DEV) XYLEM_HOME=$(HOME)/.xylem-verify XYLEM_PORT=10179 $(COMPOSE_VERIFY) up -d
 	@echo ""
 	@echo "VERIFY gateway   http://localhost:10179   (image $(IMAGE_DEV))"
-	@echo "VERIFY SurrealDB ws://localhost:20203"
 	@echo "logs: make dev-logs   down: make dev-docker-down"
 
 ## dev-docker-down: stop the verify stack (volumes kept)

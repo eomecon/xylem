@@ -1,68 +1,22 @@
 services:
-  # SurrealDB - queryable projection of request ledger
-  surrealdb:
-    # SDK (surrealdb.go/v2) 要求服务端 >= 3.3.0；4.x 是设计文档锁定的目标版本
-    image: surrealdb/surrealdb:v4.0.1
-    # 4.0 移除了 rocksdb 引擎，落盘用 surrealkv；不写 kv 路径时会跑内存库，重启即丢
-    command: start --user ${SURREAL_USER:-root} --pass ${SURREAL_PASS:-change-me} --bind 0.0.0.0:20202 surrealkv:/data/xylem.db
-    volumes:
-      - surrealdb-data:/data
-    environment:
-      SURREAL_USER: ${SURREAL_USER:-root}
-      SURREAL_PASS: ${SURREAL_PASS:-change-me}
-    ports:
-      - "127.0.0.1:${XYLEM_SURREAL_PORT:-20202}:20202"  # Local access only (avoids conflict with knowledge base on 8000)
-    restart: unless-stopped
-
-  # Xylem Gateway
+  # Xylem Gateway. The container starts as the host user, so files written
+  # into the mounted config directory stay owned by that user.
   gateway:
     # 正式环境只跑已有的镜像 tag（本机构建、本机使用，不推 registry），compose 不再 build；
     # 候选构建通过 XYLEM_IMAGE 指到别的本地 tag，验收通过后才提升为正式 VERSION
     image: ${XYLEM_IMAGE:-xylem-gateway:${VERSION:-dev}}
-    depends_on:
-      - surrealdb
-    # 以 root 启动只为两件事：等 /ready、把挂载目录 chown 回宿主机用户；
-    # 之后立即降权到 HOST_UID:HOST_GID 跑网关，写出来的文件属主才是宿主用户。
-    user: "0:0"
-    # SurrealDB 镜像里没有 curl，没法做 container healthcheck；改为在网关侧等 /ready，
-    # 最多等 60 秒，超时也启动（store 层连不上会降级回文件账本，网关照跑）。
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - |
-        i=0
-        until curl -sf http://surrealdb:20202/ready >/dev/null 2>&1; do
-          i=$$((i+1))
-          if [ "$$i" -ge 30 ]; then
-            echo "surrealdb not ready after 60s, starting anyway (degraded mode)" >&2
-            break
-          fi
-          sleep 2
-        done
-        # 挂载目录里的文件可能是上一次 root 运行留下的，先归位再降权
-        chown -R "$$HOST_UID:$$HOST_GID" /home/xylem/.xylem 2>/dev/null || true
-        exec su-exec "$$HOST_UID:$$HOST_GID" xylem serve --addr :10178
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     volumes:
-      # 整个 ~/.xylem 挂载到容器：config.json、stats.jsonl、toolkit-src 全在这里
-      # 数据与代码分离（项目目录干净，持久化数据在用户主目录）
+      # 整个 ~/.xylem 挂载到容器：config.json、stats.jsonl、cooldown、设备令牌都在这里
       - ${XYLEM_HOME:-${HOME}/.xylem}:/home/xylem/.xylem
-      # 工具包模板只读挂载：首次启动把它 seed 进数据库，之后正文都从库里按需取，
-      # 这个挂载只是"没有数据库时也能起"的兜底来源
-      - ./toolkit:/opt/xylem-toolkit:ro
     environment:
-      # SurrealDB connection (internal network)
-      XYLEM_SURREAL_ENDPOINT: ws://surrealdb:20202
-      XYLEM_SURREAL_USER: ${SURREAL_USER:-root}
-      XYLEM_SURREAL_PASS: ${SURREAL_PASS:-change-me}
       # Platform key (deprecated: auth is device-code based now, kept only so
       # an old .env does not break)
       PLATFORM_KEY: ${PLATFORM_KEY:-}
       # 容器内 uid 是宿主机用户，passwd 里没有 home；显式给 HOME，ConfigDir 才有落点
       HOME: /home/xylem
-      # 配置目录优先级最高的一项：不依赖 HOME，su-exec 换成无 passwd 条目的 uid 也不会写错地方
+      # 配置目录优先级最高的一项：不依赖 HOME，无 passwd 条目的 uid 也不会写错地方
       XYLEM_CONFIG_DIR: /home/xylem/.xylem
-      # 挂载目录的属主与降权目标（make stable-docker 从宿主机透传，直接 compose up 时用默认）
-      HOST_UID: ${HOST_UID:-1000}
-      HOST_GID: ${HOST_GID:-1000}
     ports:
       - "${XYLEM_PORT:-10178}:10178"  # Gateway API
     healthcheck:
@@ -71,6 +25,3 @@ services:
       timeout: 10s
       retries: 3
     restart: unless-stopped
-
-volumes:
-  surrealdb-data:

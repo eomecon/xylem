@@ -35,7 +35,7 @@ xylem login --gateway http://192.168.1.10:10178
 
 The terminal prints the confirmation address and the device code; on an unattended machine with no browser, open
 the printed URL yourself. The token is valid for 90 days and survives gateway restarts (it is stored in
-SurrealDB); the console can revoke it.
+`auth_tokens.json` in the config directory, mode 0600); the console can revoke it.
 
 **Nobody types a key by hand**: local processes (127.0.0.1) are trusted directly; for remote or container setups
 run `xylem login` once, and every later command carries the token.

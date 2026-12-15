@@ -66,17 +66,27 @@ Both are backed up to `*.bak-<timestamp>` first. Building from source: [docs/dev
 
 **(Optional) Docker one-command startup**
 
-Clone the repo and run `make stable-docker` to build and start the production stack (gateway + SurrealDB):
+No clone required. This installs the CLI, builds a local image from the Linux release binary for this machine's architecture, and starts the gateway in the background (data in `~/.xylem`, port `10178`):
 
 ```bash
-git clone {{clone_url}}
-cd xylem
-make stable-docker
+curl -fsSL https://eomecon.com/xylem/install.sh | sh -s -- docker
 ```
 
-`make stable-docker` auto-creates `.env`, builds the `xylem-gateway:stable` image and starts containers.
-Gateway listens on `:10178`, SurrealDB on `:20202`. For local coding without touching production data, use
-`make dev` (local binary, `:10179`, data in `~/.xylem-verify`). See [SurrealDB startup guide](https://eomecon.com/en/docs/xylem/guide-surrealdb).
+`gateway docker` does the same thing. To run the gateway as a local process instead of a container:
+
+```bash
+curl -fsSL https://eomecon.com/xylem/install.sh | sh -s -- gateway
+```
+
+Windows takes the same two words (`docker` also builds that local image from the Linux release; it does not clone the repo):
+
+```powershell
+& ([scriptblock]::Create((irm https://eomecon.com/xylem/install.ps1))) docker
+```
+
+`XYLEM_PORT` sets the host port (default 10178), `XYLEM_HOME` sets the data directory (default `~/.xylem`), and `XYLEM_IMAGE` sets the local image tag (default `xylem-gateway:stable`). If the port is already in use, the script names that port and exits without stopping existing containers.
+
+If you already have the repository, `make stable-docker` still starts the production stack, and `make dev` runs a local binary on `:10179` with data in `~/.xylem-verify`.
 
 ## Documentation
 
@@ -92,7 +102,6 @@ Every page below ships in English and Chinese, with a language switch at the sit
 | [Development](https://eomecon.com/en/docs/xylem/dev-development) | Toolchain, build, adding routes, code conventions |
 | [Release](https://eomecon.com/en/docs/xylem/dev-release) | Versioning, tag flow, release notes |
 | [Troubleshooting](https://eomecon.com/en/docs/xylem/guide-troubleshooting) | Common issues and known pitfalls |
-| [SurrealDB](https://eomecon.com/en/docs/xylem/guide-surrealdb) | Docker Compose / local startup, config fields, auth, troubleshooting |
 
 Agents and the files `xylem tui` / `xylem setup` write (`claude`, `codex`, `opencode`, `omp`, `hermes`): see the [CLI guide](https://eomecon.com/en/docs/xylem/guide-cli).
 

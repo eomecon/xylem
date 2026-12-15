@@ -38,17 +38,7 @@ See [`config/example.json`](../../../config/example.json):
       "chat": { "quality_band": 0.55, "cost_weight": 0.75, "latency_weight": 0.25 }
     }
   },
-  "cache": { "mode": "auto", "ttl": "5m" },
-  "trajectory": { "enable": true, "retention_days": 14 },
-  "knowledge": { "enabled": true, "min_confidence": 0.5, "max_injects": 3, "cross_repo": false },
-  "storage": {
-    "surrealdb": {
-      "enable": true,
-      "endpoint": "ws://127.0.0.1:20202",
-      "namespace": "xylem",
-      "database": "gateway"
-    }
-  }
+  "cache": { "mode": "auto", "ttl": "5m" }
 }
 ```
 
@@ -56,6 +46,7 @@ The order of the `providers` array is the priority and fallback order; `routing`
 weights per intent (the whole block can be left out).
 The old `preference` / `strategy` / `preference_order` / `fallback_chain` keys no longer take effect;
 `preference_order` is read once for migration and dropped when the config is saved.
+A leftover `trajectory` or `knowledge` section is ignored on load and dropped on the next save; it does not stop startup.
 
 ## Stats file
 
@@ -112,7 +103,7 @@ The inference endpoints (`/v1/*`) authenticate in two ways:
 | Local / LAN | Loopback and RFC1918 private addresses pass straight through (the source address of a docker port mapping is a bridge private address, which counts here too) |
 | Device token | A remote client runs `xylem login` once; the token is issued after browser confirmation and stored in `~/.xylem/credentials.json` |
 
-- Only the SHA-256 hash of a token is stored (the `auth_token` table in SurrealDB); the raw value is returned once, when it is issued
+- Only the SHA-256 hash of a token is stored, in `auth_tokens.json` in the config directory (mode 0600); the raw value is returned once, when it is issued
 - Valid for 90 days by default and unaffected by gateway restarts; the console can list and revoke tokens
 - `XYLEM_AUTH_TRUST_CIDRS` overrides the default trusted ranges; `XYLEM_AUTH_REQUIRE_LOCAL=1` demands a token even on the local machine
 - `api_key` in `config.json` is deprecated and takes no part in authentication
@@ -142,88 +133,6 @@ unaffected. Omitting the section means `auto`.
 config file at all, a client that sends no markers receives a request-level `cache_control` from the gateway.
 This is not purely additive. To keep the pre-upgrade bytes, write `"mode": "off"`; to follow the client only and
 never add anything yourself, write `"mode": "passthrough"`.
-
-## Trajectory
-
-The `trajectory` section records what an agent actually did, which command failed and how it was fixed, as a
-process ledger (`~/.xylem/trajectory.jsonl`) beside the request ledger in `stats.jsonl`. **On by default.**
-
-On by default means written to disk by default, so here is what gets written: one line per request, holding the
-client / model / repo_hash, the **first 200 characters** of this turn's assistant reply, the names and argument
-hashes of tool calls, the commands executed, exit codes, a stderr excerpt (first 500 characters, `sk-…` masked,
-home directory folded to `~`), token counts and a timestamp. Full conversations are never written.
-
-| Field | Description |
-|---|---|
-| `enable` | Master switch, `true` by default; only an explicit `false` turns it off |
-| `enable_repos` | Repository allowlist; when non-empty, only matching repositories are recorded |
-| `exclude_repos` | Repository denylist; a match is not recorded, and the denylist beats the allowlist |
-| `retention_days` | WAL retention in days, `14` by default; `<= 0` and an omitted value are both treated as 14, and there is no way to disable the cleanup |
-
-Each entry in a repository list can be a repo_hash, a `remote.origin.url`, or the base name of the working
-directory (case-insensitive).
-
-Writes are strictly side-channel: a failed disk write logs one warning, and the forwarded request neither fails
-nor blocks. To keep it off disk, write `"trajectory": { "enable": false }` explicitly; no new lines are appended
-afterwards, and an existing file can be deleted by hand.
-
-## Knowledge injection
-
-When the previous tool result **failed**, the gateway looks up past fixes for the same error and turns the most
-credible few into a single system message at the front of the conversation (marked `[XYLEM_KNOWLEDGE]`), so the
-model sees the historical fix before it acts. With the switch off, or no match worth injecting, the step is a
-no-op. On by default.
-
-| Field | Description |
-|---|---|
-| `enabled` | Master switch, `true` by default (on unless written as `false`) |
-| `min_confidence` | Confidence floor, `0.5` by default; matches below it are not injected |
-| `max_injects` | Most entries injected at once, `3` by default |
-| `cross_repo` | Whether cross-repository matches are allowed (generic fixes with an empty repo_hash), `false` by default |
-
-Where the data comes from: injection relies on past fixes already in SurrealDB — it queries the projection when
-the database is available and falls back to scanning the local trajectory WAL when it is not (so injection still
-works as long as `trajectory` is on and this machine has history). With data in neither place the query returns
-empty, nothing is injected and nothing errors — an injection failure is always a no-op and never fails the request.
-
-Omitting the section behaves the same as the defaults (on); to turn it off, write `"knowledge": { "enabled": false }`.
-
-## SurrealDB projection
-
-`storage.surrealdb` decides whether runtime state (request history, trajectory, fix knowledge) is projected into
-SurrealDB for structured queries. **On by default**; only an explicit `false` turns it off, and once off only the
-local file ledgers (`stats.jsonl` / `trajectory.jsonl`) are used. Full steps for starting the database and wiring
-it in are in [SurrealDB integration](surrealdb.md).
-
-| Field | Description |
-|---|---|
-| `enable` | Master switch, `true` by default; write `false` to disable |
-| `endpoint` | WebSocket address, `ws://127.0.0.1:20202` by default; inside compose it is `ws://surrealdb:20202` |
-| `namespace` | `xylem` by default |
-| `database` | `gateway` by default |
-| `allow_raw_sql` | Whether `/api/stats/query` accepts raw SurrealQL, `false` by default; only recommended while listening on loopback |
-| `batch_size` | Rows per batch for the projection pump, `200` by default |
-| `flush_interval_ms` | Flush interval for the projection pump, `1000` by default |
-| `retention_days` | History retention in days, `14` by default; expired rows are cleared by a scheduled `DELETE` (not native TTL) |
-| `sweep_interval_ms` | Sweep interval, `3600000` (1 hour) by default |
-
-**An unavailable database degrades; it does not take the gateway down**:
-
-- Enabled by default (or explicitly `true`) but the database **cannot be reached** (address unreachable, instance
-  not started): startup logs one warning, the gateway falls back to the file ledger and keeps serving; the
-  projection reconnects by itself once the database is up
-- **Authentication failure** (database up, credentials wrong): startup fails and exits only when `"enable": true`
-  was written **explicitly** — a misconfiguration should not be swallowed silently; with the default-on setting
-  (no `enable` written) an auth failure also falls back to the file ledger, with one warning
-- The data available to `knowledge` injection comes from the database or the local trajectory WAL: with no
-  database it falls back to scanning the WAL, and with no local history either the query returns empty, nothing
-  is injected and nothing errors
-- An explicit `"enable": false` means no database connection at all, only the file ledger
-
-**Credentials never go in the config file**: they are read only from the `XYLEM_SURREAL_USER` / `XYLEM_SURREAL_PASS`
-environment variables. `config.json` gets backed up, returned by `GET /api/config` and pasted into issues, so a
-password written there is a leak. For an unauthenticated instance (`surreal start --unauthenticated`), leave both
-variables empty.
 
 ## Runaway loop breaker
 

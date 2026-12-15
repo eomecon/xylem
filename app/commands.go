@@ -219,21 +219,6 @@ func newRootCmd() *cobra.Command {
 		},
 	})
 
-	root.AddCommand(&cobra.Command{
-		Use:   "toolkit [list|sync|import|show|convert]",
-		Short: "Manage AI agent toolkit skills",
-		// toolkit parses its own arguments: `convert <dir> --write --prune` would
-		// otherwise be rejected as an unknown flag by cobra before it ever
-		// reaches RunToolkit.
-		DisableFlagParsing: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if code := cli.RunToolkit(args); code != 0 {
-				os.Exit(code)
-			}
-			return nil
-		},
-	})
-
 	return root
 }
 
@@ -274,7 +259,6 @@ func refreshCommands(root *cobra.Command) {
 		"lang":    "cmd.lang.short",
 		"version": "cmd.version.short",
 		"upgrade": "cmd.upgrade.short",
-		"toolkit": "Manage AI agent toolkit skills",
 	}
 	for _, c := range root.Commands() {
 		if k, ok := keys[c.Name()]; ok {

@@ -230,28 +230,10 @@ const EN = {
   "已超（估算）": "exceeded (est.)",
   "有余量": "within allowance",
 
-  // toolkit
-  "工具包": "Toolkit",
-  "已加载技能": "Loaded skills",
-  "从 GitHub 同步": "Sync from GitHub",
-  "离线导入": "Offline import",
-  "选择文件": "Choose file",
-  "工具包目录": "Toolkit directory",
-  "未配置": "not configured",
-  "暂无技能，请导入工具包": "No skills yet — import a toolkit",
-  "加载失败: ": "load failed: ",
-  "导入中...": "importing…",
-  "✓ 导入成功: ": "✓ imported: ",
-  "✗ 导入失败: ": "✗ import failed: ",
-  "正在从 GitHub 同步...": "syncing from GitHub…",
-  "✗ 同步失败: ": "✗ sync failed: ",
-
   // HTML paragraphs (data-i18n-html)
   "sched.note": "Order is priority: providers are tried top to bottom and a failure falls through to the next one. Models are scored per intent (quality band + cost/latency weights); the list order only breaks ties. Drag a card or use ↑ ↓ to reorder.",
   "claude.note": "The installer writes the <span class=\"mono\">~/.claude/settings.json</span> env block (ANTHROPIC_BASE_URL points at the gateway; the API key is forwarded upstream). Or set the variables manually:",
   "cli.note": "One command installs the CLI to <span class=\"mono\">~/.local/bin/xylem</span>; then pick an agent and model and write the config (Claude Code / Codex CLI) without editing JSON/TOML by hand.",
-  "toolkit.formats": "<li><strong>catalog.json</strong> — a skill catalog (skill list plus metadata)</li><li><strong>SKILL.md</strong> — a single skill file (the directory layout is created for you)</li>",
-  "toolkit.path_note": "Set a custom path with the <span class=\"mono\">XYLEM_TOOLKIT_DIR</span> environment variable.",
 
   // top bar / page head
   "Xylem Gateway 控制台": "Xylem Gateway console",
@@ -265,7 +247,6 @@ const EN = {
   "关闭": "Close",
   "哪些上游可以调用，按什么顺序尝试": "Which upstreams can be called, and in what order",
   "把 Claude Code、Codex 这些客户端指向网关": "Point Claude Code, Codex and other clients at the gateway",
-  "Agent 能用的技能包。不联网也能导入。": "Skill packs agents can use. Import works offline.",
 
   // providers
   "路由顺序怎么定": "How order is decided",
@@ -314,12 +295,6 @@ const EN = {
   "选择内置厂商会自动填充，也可以手填自定义地址。": "Choosing a built-in provider fills the form; a custom URL works too.",
   "请求上游时的默认鉴权。同一厂商有多个账号时在下方添加，失败会自动切换。": "Default credential for upstream calls. Add more accounts below for one provider; a failure switches to the next.",
 
-  // toolkit
-  "从本地文件导入工具包，支持两种格式：": "Import a toolkit from a local file. Two formats:",
-  "— 技能目录文件（包含技能列表和元数据）": " — a skill catalog (skill list plus metadata)",
-  "— 单个技能文件（会自动创建目录结构）": " — a single skill file (the directory layout is created for you)",
-  "当前工具包的源目录：": "Toolkit source directory:",
-  "指定自定义路径。": "sets a custom path.",
   "API 密钥": "API key",
   "export ANTHROPIC_AUTH_TOKEN=\"&lt;你的 API Key&gt;\"": "export ANTHROPIC_AUTH_TOKEN=\"&lt;your API key&gt;\"",
   "可用环境变量": "Set",
@@ -1656,7 +1631,7 @@ function showView(v) {
   const pt = $("pageTitle");
   if (pt && VIEWS[v]) pt.textContent = tr(VIEWS[v]);
   if (v === "stats") loadStats();
-  if (v === "settings") { loadToolkit(); renderAgentView(); }
+  if (v === "settings") renderAgentView();
 }
 
 // On a phone the tabs sit behind #btnNavMenu; aria-expanded says whether they are out.
@@ -1761,127 +1736,3 @@ $("btnRefreshStats").onclick = loadStats;
 setInterval(() => {
   if (currentView === "stats") loadStats();
 }, 3000);
-
-// ============ Toolkit View ============
-async function loadToolkit() {
-  try {
-    const res = await fetch('/api/toolkit');
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    
-    const skillList = document.getElementById('skillList');
-    const skillCount = document.getElementById('skillCount');
-    const toolkitPath = document.getElementById('toolkitPath');
-    
-    skillCount.textContent = data.skills.length;
-    toolkitPath.textContent = data.path || tr('未配置');
-    
-    if (data.skills.length === 0) {
-      skillList.innerHTML = '<div class="empty-state">' + escapeHtml(tr('暂无技能，请导入工具包')) + '</div>';
-      return;
-    }
-    
-    skillList.innerHTML = data.skills.map(skill => `
-      <div class="skill-card">
-        <div class="skill-header">
-          <div class="skill-name">${escapeHtml(skill.name)}</div>
-          <div class="skill-tier">${escapeHtml(skill.tier)}</div>
-        </div>
-        <div class="skill-desc">${escapeHtml(skill.description)}</div>
-        <div class="skill-meta">
-          <span class="skill-domain">${escapeHtml(skill.domain)}</span>
-          <span class="skill-scope">${escapeHtml(skill.scope)}</span>
-        </div>
-        <div class="skill-triggers">
-          ${skill.triggers.slice(0, 5).map(t => `<span class="trigger-tag">${escapeHtml(t)}</span>`).join('')}
-          ${skill.triggers.length > 5 ? `<span class="trigger-more">+${skill.triggers.length - 5}</span>` : ''}
-        </div>
-      </div>
-    `).join('');
-  } catch (err) {
-    document.getElementById('skillList').innerHTML = 
-      `<div class="empty-state">${escapeHtml(tr('加载失败: ') + err.message)}</div>`;
-  }
-}
-
-function initToolkitView() {
-  const btnSync = document.getElementById('btnSyncToolkit');
-  const btnChooseFile = document.getElementById('btnChooseFile');
-  const fileImport = document.getElementById('fileImport');
-  const importStatus = document.getElementById('importStatus');
-  
-  // 从 GitHub 同步
-  btnSync.onclick = syncToolkitFromGitHub;
-  
-  // 离线导入
-  btnChooseFile.onclick = () => fileImport.click();
-  
-  fileImport.onchange = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    
-    importStatus.textContent = tr('导入中...');
-    importStatus.style.color = 'var(--text-2)';
-    
-    try {
-      const formData = new FormData();
-      formData.append('file', file);
-      
-      const res = await fetch('/api/toolkit/upload', {
-        method: 'POST',
-        body: formData
-      });
-      
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || `HTTP ${res.status}`);
-      }
-      
-      const result = await res.json();
-      importStatus.textContent = tr('✓ 导入成功: ') + result.message;
-      importStatus.style.color = 'var(--green)';
-      
-      // 刷新技能列表
-      loadToolkit();
-    } catch (err) {
-      importStatus.textContent = tr('✗ 导入失败: ') + err.message;
-      importStatus.style.color = 'var(--danger)';
-    }
-    
-    // 清空文件选择
-    fileImport.value = '';
-  };
-}
-
-// 初始化工具包视图
-if (document.getElementById('btnSyncToolkit')) {
-  initToolkitView();
-}
-
-// ============ Router Model Selection ============
-// Deliberately absent: /api/route ranks the catalog deterministically (toolkit_rank.go)
-// and never calls a model, so there is nothing to configure. A selector here would be a
-// control with no effect. Reintroduce this only together with a model-based router.
-
-// 从 GitHub 同步工具包
-async function syncToolkitFromGitHub() {
-  const statusEl = document.getElementById('importStatus');
-  statusEl.textContent = tr('正在从 GitHub 同步...');
-  statusEl.style.color = 'var(--text-2)';
-  
-  try {
-    const res = await fetch('/api/toolkit/sync', { method: 'POST' });
-    const data = await res.json();
-    
-    if (!res.ok) throw new Error(data.error || 'Sync failed');
-    
-    statusEl.textContent = '✓ ' + data.message;
-    statusEl.style.color = 'var(--green)';
-    
-    // 刷新技能列表
-    setTimeout(() => loadToolkit(), 1000);
-  } catch (err) {
-    statusEl.textContent = tr('✗ 同步失败: ') + err.message;
-    statusEl.style.color = 'var(--danger)';
-  }
-}

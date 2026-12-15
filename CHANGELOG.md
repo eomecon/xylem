@@ -10,6 +10,16 @@
 值得单独成版的改动才发版本（依赖升级、CI、文档、代码整理这类攒进下一个版本）。
 详见 [`docs/dev/release.md`](docs/dev/release.md)。
 
+## [未发布]
+
+### 新增
+- **安装脚本可以直接拉起网关**（`scripts/install.sh`、`scripts/install.ps1`）：位置词 `gateway` 和 `docker` 可以和 `--repo`、版本号 `vX.Y.Z` 任意顺序组合。两个都不写时仍只安装 CLI，并打印 `xylem serve` / `tui` / `status`。`gateway` 安装后在前台执行 `xylem serve`（宿主端口 `XYLEM_PORT`，默认 10178；数据目录 `XYLEM_HOME`，默认 `~/.xylem`）。`docker` 或 `gateway docker` 同样先安装宿主机 CLI，再下载对应架构的 Linux 发布包，用只复制该二进制的 Alpine 镜像在本机 `docker build` 后 `docker run -d`（容器内 10178，数据目录挂到 `/home/xylem/.xylem`，`HOME` 与 `XYLEM_CONFIG_DIR` 指到那里；Linux / macOS 以宿主 uid:gid 运行）。默认本地标签 `xylem-gateway:stable`（`XYLEM_IMAGE` 可改），不克隆仓库、不编译、不推送镜像。端口被占用时说明端口并退出，不停止、不删除已有容器。Windows 拿不到 uid/gid 时会直接说明，不以伪造的 uid 运行。`XYLEM_INSTALL_DRY_RUN=1` 解析完参数就退出。
+
+### 移除
+- **去掉执行轨迹和知识库**：不再写入 `trajectory.jsonl`，不再回填 `step_event`，启动时也不再按 `retention_days` 修剪。`POST /api/knowledge/query` 以及请求发出前把历史修法注入对话的逻辑一并去掉。旧配置里的 `trajectory` 和 `knowledge` 段在读取时忽略，下次保存时丢掉，不会因此启动失败。
+- **去掉 SurrealDB**：配置、请求账本、熔断冷却、执行轨迹和知识库查询都以本地文件为唯一存储（`config.json`、`stats.jsonl`、cooldown、`trajectory.jsonl`）。旧配置里的 `storage.surrealdb` 段在读取时忽略，下次保存时丢掉，不会因此启动失败。设备登录令牌改写到配置目录的 `auth_tokens.json`（权限 0600），重启后控制台仍能列出并撤销。
+- **去掉工具包**：`/api/toolkit`、`/api/toolkit/upload`、`/api/toolkit/sync`、`/api/toolkit/{name}`、`/api/route` 和 CLI `xylem toolkit` 不再提供。控制台设置页不再显示工具包区块。
+
 ## [2.10.0] - 2026-12-13
 
 ### 新增
