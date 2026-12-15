@@ -173,20 +173,6 @@ p { text-wrap: pretty; }
 .view.active { display: block; }
 .view > .card + .card { margin-top: var(--card-gap); }
 
-/* ---- page head ---- */
-.page-head {
-  margin-bottom: var(--s-5);
-}
-.page-head h1 {
-  font-size: var(--t-h1);
-  margin: 0;
-}
-.crumb {
-  margin-top: var(--s-1);
-  font-size: var(--t-small);
-  color: var(--muted);
-}
-
 /* ---- section head ---- */
 .section-head {
   display: flex;
@@ -308,12 +294,13 @@ p { text-wrap: pretty; }
   color: var(--ink);
 }
 .btn--danger {
-  background: transparent;
+  background: var(--bg);
   color: var(--danger);
-  border-color: transparent;
+  border-color: var(--line-strong);
 }
 .btn--danger:hover {
-  background: color-mix(in oklab, var(--danger) 12%, transparent);
+  background: color-mix(in oklab, var(--danger) 10%, var(--bg));
+  border-color: var(--line-strong);
 }
 .btn--sm {
   height: var(--btn-h-sm);
@@ -408,6 +395,8 @@ input::placeholder { color: var(--muted); opacity: 1; }
 /* ---- tables ---- */
 .table-scroll {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   overflow-x: auto;
   overscroll-behavior-x: contain;
 }
@@ -502,32 +491,146 @@ table.stat-table {
   gap: var(--card-gap);
 }
 
-/* 概览卡片下方：左列统计明细，右列最近请求（滚动时固定可见） */
-.stats-columns {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(480px, 1.2fr);
-  gap: var(--card-gap);
-  margin-top: var(--card-gap);
-  align-items: start;
-}
-.stats-main {
+/* 请求统计：工具条和六个数字是一组。组内间隙不超过 --s-5，组与组是 --s-7。 */
+.stats-page {
   display: flex;
   flex-direction: column;
-  gap: var(--card-gap);
+  gap: var(--s-7);
   min-width: 0;
 }
-.stats-side {
+.stats-top {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
   min-width: 0;
-  position: sticky;
-  top: var(--s-5);
 }
-.stats-side .card { margin: 0; }
-#statRecent { max-height: calc(100vh - 220px); overflow: auto; }
-/* 改道 4 卡：说明文字收进自定义 tooltip，一排四列 */
-#fallbackGrid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-2); }
-#fallbackGrid .stat-card { padding: var(--s-2) var(--s-3); }
-#fallbackGrid .stat-label { font-size: 12px; line-height: 1.35; }
-#fallbackGrid .stat-value { font-size: 22px; margin-top: 2px; }
+.stats-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-3);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.stats-toolbar .stat-updated {
+  font-size: var(--t-label);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+.stats-toolbar .btn { flex: none; }
+.stats-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  min-width: 0;
+}
+.stats-dist {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: var(--s-4);
+  align-items: start;
+  min-width: 0;
+  width: 100%;
+}
+.stats-dist > .stats-block,
+.stats-dist .chip-row,
+.stats-dist .table-scroll {
+  min-width: 0;
+  max-width: 100%;
+}
+.stats-dist .chip {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.stats-page .stat-grid {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--s-5);
+}
+.stats-page .stat-card {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.stats-page .stat-label {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+.stats-page .stat-value {
+  margin-top: var(--s-2);
+  font-size: 30px;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-weight: var(--display-weight);
+}
+.stats-page .stat-sub { margin-top: var(--s-1); font-size: 12px; color: var(--muted); }
+.stats-page .stat-card--clickable:hover .stat-value,
+.stats-page .stat-card--clickable:focus-visible .stat-value { color: var(--accent); }
+.stats-page .card-title {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.stats-page .stat-table th {
+  border-bottom: 1px solid color-mix(in oklab, var(--ink) 8%, transparent);
+}
+.stats-page .stat-table td {
+  border-bottom: 0;
+  padding: 10px var(--s-3);
+}
+.stats-page .stat-table tbody tr:hover td {
+  background: color-mix(in oklab, var(--ink) 3%, transparent);
+}
+.stats-page .chip { border: 0; background: color-mix(in oklab, var(--ink) 5%, transparent); }
+.stats-page .table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+  min-width: 0;
+  overscroll-behavior-x: contain;
+}
+/* 最近请求：一行一高。时间、客户端、模型名不折行；装不下时只在表格自己的区域里横滑。 */
+#statRecent .stat-table {
+  width: 100%;
+  min-width: 960px;
+  table-layout: fixed;
+}
+#statRecent .col-time { width: 188px; }
+#statRecent .col-client { width: 140px; }
+#statRecent .col-source { width: 96px; }
+#statRecent .col-intent { width: 96px; }
+#statRecent .col-status { width: 76px; }
+#statRecent .col-lat { width: 92px; }
+#statRecent .col-tokens { width: 88px; }
+#statRecent .stat-table th,
+#statRecent .stat-table td {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#statFallback .stat-table { min-width: 560px; }
+#statHealth .stat-table { width: max-content; min-width: 520px; }
+#statIntents .stat-table {
+  width: max-content;
+  min-width: 100%;
+}
+#statIntents .stat-table th,
+#statIntents .stat-table td { padding-left: var(--s-2); padding-right: var(--s-2); }
+
+/* 改道四个数靠左成组，间距跟上面六个数字一样（--s-5），不拉满整行。没数据时整段仍隐藏。 */
+#fallbackGrid {
+  display: grid;
+  width: 100%;
+  justify-content: start;
+  gap: var(--s-5);
+  grid-template-columns: repeat(4, calc((100% - 5 * var(--s-5)) / 6));
+}
+#fallbackGrid .stat-card { padding: 0; }
+#fallbackGrid .stat-label { font-size: 12px; line-height: 1.35; letter-spacing: 0; }
+#fallbackGrid .stat-value { font-size: 22px; margin-top: var(--s-1); }
 .stat-card.has-tip { position: relative; cursor: default; }
 .stat-card.has-tip::after {
   content: attr(data-tip);
@@ -555,13 +658,16 @@ table.stat-table {
 }
 .stat-card.has-tip:hover::after,
 .stat-card.has-tip:focus-within::after { opacity: 1; visibility: visible; transform: none; }
-@media (max-width: 600px) {
-  #fallbackGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 1100px) {
+  .stats-page .stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #fallbackGrid { grid-template-columns: repeat(3, calc((100% - 2 * var(--s-5)) / 3)); }
 }
-@media (max-width: 1080px) {
-  .stats-columns { grid-template-columns: 1fr; }
-  .stats-side { position: static; order: -1; }
-  #statRecent { max-height: none; }
+@media (max-width: 800px) {
+  .stats-dist { grid-template-columns: 1fr; }
+}
+@media (max-width: 720px) {
+  .stats-page .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #fallbackGrid { grid-template-columns: repeat(2, calc((100% - var(--s-5)) / 2)); }
 }
 .stat-card {
   min-width: 0;
@@ -593,7 +699,9 @@ table.stat-table {
   flex-wrap: wrap;
   gap: var(--s-2);
 }
-.chip {
+.chip,
+.trigger-tag,
+.trigger-more {
   display: inline-flex;
   align-items: center;
   gap: var(--s-2);
@@ -602,6 +710,14 @@ table.stat-table {
   border: 1px solid var(--line);
   font-size: var(--t-label);
   color: var(--text-2);
+}
+.skill-triggers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+  min-width: 0;
 }
 .chip .num {
   font-variant-numeric: tabular-nums;
@@ -812,50 +928,33 @@ table.stat-table {
   font-size: var(--t-small);
 }
 
-/* ---- toolkit ---- */
-#skillList {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: var(--s-2);
-}
-.skill-card {
-  padding: var(--s-2) 0;
-  border-bottom: 1px solid var(--line);
-}
-.skill-card:last-child { border-bottom: 0; }
-.skill-header {
+/* 设置：平台密钥成组。组间距至少是组内两倍，标题用正文标题的字号和颜色。 */
+.settings-page {
   display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: var(--s-7);
+  min-width: 0;
 }
-.skill-name {
-  font-weight: 500;
-  color: var(--text-1);
-  font-family: var(--font-mono);
-  font-size: 13px;
-}
-.skill-tier {
-  padding: 1px var(--s-2);
-  border-radius: var(--r-sm);
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--accent);
-  background: color-mix(in oklab, var(--accent) 10%, transparent);
-}
-.skill-desc {
-  margin-top: 2px;
-  font-size: var(--t-small);
-  color: var(--text-3);
-}
-.skill-meta {
+.settings-group {
   display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  margin-top: var(--s-1);
-  font-size: var(--t-label);
-  color: var(--muted);
+  flex-direction: column;
+  gap: var(--s-3);
+  min-width: 0;
 }
+.settings-group .card-title {
+  font-size: var(--t-card);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+.settings-group .section-head { margin-bottom: 0; }
+.settings-group .section-head__actions { min-width: 0; }
+.settings-group .form-actions { margin-top: 0; }
+.settings-group .form-hint { margin: 0; }
+.settings-key-field { max-width: 440px; }
+.settings-group .mono { overflow-wrap: anywhere; }
+.settings-key-field .key-input { flex-wrap: nowrap; min-width: 0; }
+.settings-key-field .key-input input { width: auto; min-width: 0; flex: 1 1 auto; }
 
 /* ---- responsive ---- */
 @media (max-width: 900px) {
@@ -999,50 +1098,6 @@ table.stat-table {
   margin: 0;
   padding: var(--s-5) var(--s-6);
 }
-/* 顶部 KPI：一排六格，只有留白，没有任何线 */
-.dash .stat-grid {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: var(--s-5);
-  padding: var(--s-6) var(--s-6) var(--s-3);
-}
-.dash .stat-grid .stat-card { padding: 0; }
-.dash .stat-label {
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.05em;
-  color: var(--muted);
-}
-.dash .stat-value {
-  margin-top: var(--s-2);
-  font-size: 30px;
-  line-height: 1.1;
-  letter-spacing: -0.02em;
-  font-weight: var(--display-weight);
-}
-.dash .stat-sub { margin-top: var(--s-1); font-size: 12px; color: var(--muted); }
-.dash .stat-card--clickable:hover .stat-value { color: var(--accent); }
-/* 两栏：右边"最近请求"，中间不画竖线 */
-.dash .stats-columns {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(400px, 1.05fr);
-  gap: 0;
-  margin: 0;
-  padding: 0 var(--s-6);
-  align-items: start;
-}
-.dash .stats-main,
-.dash .stats-side { gap: 0; min-width: 0; }
-.dash .stats-side { position: static; border: 0; }
-.dash .stats-main > .card:first-child,
-.dash .stats-side > .card:first-child { padding-top: var(--s-2); }
-/* 底部整宽：改道四格 + 改道明细 */
-.dash .stats-wide { padding: 0 var(--s-6) var(--s-5); }
-.dash .stats-wide .stat-grid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  padding: 0;
-}
-.dash .stats-wide .card { padding: var(--s-4) 0 var(--s-2); }
 /* 节标题：小、弱、字距略开，让数字和表格当主角 */
 .dash .card-title {
   font-size: 12px;
@@ -1063,20 +1118,8 @@ table.stat-table {
 /* 厂商页：整列表一块面，厂商之间只留白 */
 .dash .provider + .provider { padding-top: 0; }
 .dash .provider:last-child { padding-bottom: var(--s-6); }
-@media (max-width: 1200px) {
-  .dash .stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-@media (max-width: 1080px) {
-  .dash .stats-columns { grid-template-columns: 1fr; padding-bottom: var(--s-3); }
-  .dash #statRecent { max-height: none; }
-}
 @media (max-width: 700px) {
-  .dash .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .dash .stats-wide .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dash .card, .dash .stat-card, .dash .provider { padding: var(--s-4); }
-  .dash .stat-grid { padding: var(--s-5) var(--s-4) var(--s-2); }
-  .dash .stats-columns { padding: 0 var(--s-4); }
-  .dash .stats-wide { padding: 0 var(--s-4) var(--s-4); }
 }
 
 /* 表格只留表头一条细线，行靠留白分；亮色主题也别再把 KPI 涂成一块块 */
@@ -1086,4 +1129,5 @@ table.stat-table {
 }
 .dash .stat-table tbody tr:hover td { background: color-mix(in oklab, var(--ink) 3%, transparent); }
 .dash .stat-table th { padding: var(--s-2) var(--s-3); }
-:root[data-theme="light"] .dash .stat-card { background: transparent; }
+:root[data-theme="light"] .dash .stat-card,
+:root[data-theme="light"] .stats-page .stat-card { background: transparent; }

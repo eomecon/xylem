@@ -49,7 +49,6 @@ const EN = {
   "下移": "move down",
   "拖动调整次序": "drag to reorder",
   "刷新": "Refresh",
-  "概览": "Overview",
   "按客户端分布": "By client",
   "按模型分布": "By model",
   "模型健康度": "Model health",
@@ -232,28 +231,10 @@ const EN = {
   "已超（估算）": "exceeded (est.)",
   "有余量": "within allowance",
 
-  // toolkit
-  "工具包": "Toolkit",
-  "已加载技能": "Loaded skills",
-  "从 GitHub 同步": "Sync from GitHub",
-  "离线导入": "Offline import",
-  "选择文件": "Choose file",
-  "工具包目录": "Toolkit directory",
-  "未配置": "not configured",
-  "暂无技能，请导入工具包": "No skills yet — import a toolkit",
-  "加载失败: ": "load failed: ",
-  "导入中...": "importing…",
-  "✓ 导入成功: ": "✓ imported: ",
-  "✗ 导入失败: ": "✗ import failed: ",
-  "正在从 GitHub 同步...": "syncing from GitHub…",
-  "✗ 同步失败: ": "✗ sync failed: ",
-
   // HTML paragraphs (data-i18n-html)
   "sched.note": "Order is priority: providers are tried top to bottom and a failure falls through to the next one. Models are scored per intent (quality band + cost/latency weights); the list order only breaks ties. Drag a card or use ↑ ↓ to reorder.",
   "claude.note": "The installer writes the <span class=\"mono\">~/.claude/settings.json</span> env block (ANTHROPIC_BASE_URL points at the gateway; the API key is forwarded upstream). Or set the variables manually:",
   "cli.note": "One command installs the CLI to <span class=\"mono\">~/.local/bin/xylem</span>; then pick an agent and model and write the config (Claude Code / Codex CLI) without editing JSON/TOML by hand.",
-  "toolkit.formats": "<li><strong>catalog.json</strong> — a skill catalog (skill list plus metadata)</li><li><strong>SKILL.md</strong> — a single skill file (the directory layout is created for you)</li>",
-  "toolkit.path_note": "Set a custom path with the <span class=\"mono\">XYLEM_TOOLKIT_DIR</span> environment variable.",
 
   // top bar / page head
   "Xylem Gateway 控制台": "Xylem Gateway console",
@@ -266,9 +247,7 @@ const EN = {
   "GitHub 仓库": "GitHub repository",
   "关闭": "Close",
   "哪些上游可以调用，按什么顺序尝试": "Which upstreams can be called, and in what order",
-  "每个请求打到了谁，花了多少": "Where each request went and what it cost",
   "把 Claude Code、Codex 这些客户端指向网关": "Point Claude Code, Codex and other clients at the gateway",
-  "Agent 能用的技能包。不联网也能导入。": "Skill packs agents can use. Import works offline.",
 
   // providers
   "路由顺序怎么定": "How order is decided",
@@ -321,12 +300,6 @@ const EN = {
   "选择内置厂商会自动填充，也可以手填自定义地址。": "Choosing a built-in provider fills the form; a custom URL works too.",
   "请求上游时的默认鉴权。同一厂商有多个账号时在下方添加，失败会自动切换。": "Default credential for upstream calls. Add more accounts below for one provider; a failure switches to the next.",
 
-  // toolkit
-  "从本地文件导入工具包，支持两种格式：": "Import a toolkit from a local file. Two formats:",
-  "— 技能目录文件（包含技能列表和元数据）": " — a skill catalog (skill list plus metadata)",
-  "— 单个技能文件（会自动创建目录结构）": " — a single skill file (the directory layout is created for you)",
-  "当前工具包的源目录：": "Toolkit source directory:",
-  "指定自定义路径。": "sets a custom path.",
   "API 密钥": "API key",
   "export ANTHROPIC_AUTH_TOKEN=\"&lt;你的 API Key&gt;\"": "export ANTHROPIC_AUTH_TOKEN=\"&lt;your API key&gt;\"",
   "可用环境变量": "Set",
@@ -1453,11 +1426,12 @@ function syncChips(host, keys, html, cls) {
     return;
   }
   host.dataset.empty = "0";
+  for (const el of Array.from(host.children)) {
+    if (el.dataset.key === undefined) el.remove();
+  }
   const existing = new Map();
   for (const el of Array.from(host.children)) {
-    const key = el.dataset.key;
-    if (key === undefined) continue; // the "no requests" placeholder
-    existing.set(key, el);
+    existing.set(el.dataset.key, el);
   }
   let cursor = host.firstElementChild;
   keys.forEach(k => {
@@ -1611,10 +1585,10 @@ function renderStats(s) {
     return;
   }
   const table = ensureTable(recentHost,
-    '<tr><th style="width:140px;">时间</th><th style="width:110px;">客户端</th><th style="width:80px;">入口</th>' +
-    '<th style="width:80px;">意图</th><th style="width:16%;">请求模型</th>' +
-    '<th style="width:24%;">实际路由</th><th style="width:70px;">状态</th>' +
-    '<th class="num" style="width:80px;">延迟</th><th class="num" style="width:90px;">tokens</th></tr>');
+    '<tr><th class="col-time">时间</th><th class="col-client">客户端</th><th class="col-source">入口</th>' +
+    '<th class="col-intent">意图</th><th class="col-model">请求模型</th>' +
+    '<th class="col-route">实际路由</th><th class="col-status">状态</th>' +
+    '<th class="num col-lat">延迟</th><th class="num col-tokens">tokens</th></tr>');
   const seenKeys = new Map();
   const keyOf = r => {
     const base = [r.time, r.client, r.source, r.requested, r.provider, r.model, r.status].join("|");
@@ -1625,16 +1599,23 @@ function renderStats(s) {
   syncRows(table.querySelector("tbody"), recent, keyOf, r => {
     const [cls, label] = STAT_BADGE[r.status] || ["err", r.status];
     const route = r.provider ? `${escapeHtml(r.provider)}<span class="muted"> / </span>${escapeHtml(r.model)}` : '<span class="muted">未路由</span>';
-    const err = r.error ? `<div class="err-cell" title="${escapeHtml(r.error)}">${escapeHtml(r.error)}</div>` : "";
-    return `<td class="muted mono">${escapeHtml(r.time)}</td>` +
-      `<td class="muted ua-cell" title="${escapeHtml(r.client || "")}">${escapeHtml(r.client || "unknown")}</td>` +
-      `<td class="muted">${escapeHtml(r.source || "-")}</td>` +
-      `<td class="muted mono">${escapeHtml(r.intent || "–")}</td>` +
-      `<td class="mono">${escapeHtml(r.requested || "-")}</td>` +
-      `<td class="mono" title="${escapeHtml(scoreDetail(r.score))}">${route}${err}${r.score ? `<span class="muted"> · ${Number(r.score.score).toFixed(2)}</span>` : ""}</td>` +
-      `<td><span class="badge ${cls}">${label}</span></td>` +
-      `<td class="num">${r.latency_ms ? r.latency_ms + " ms" : "–"}</td>` +
-      `<td class="num muted">${(r.tokens_in || 0) + (r.tokens_out || 0) || "–"}</td>`;
+    // Error text stays on the cell title. The cell itself is only the route result.
+    const hover = [];
+    if (r.provider) hover.push(r.provider + " / " + (r.model || ""));
+    else hover.push(LANG === "zh" ? "未路由" : "not routed");
+    if (r.error) hover.push(r.error);
+    const detail = scoreDetail(r.score);
+    if (detail) hover.push(detail);
+    const score = r.score ? `<span class="muted"> · ${Number(r.score.score).toFixed(2)}</span>` : "";
+    return `<td class="muted mono col-time">${escapeHtml(r.time)}</td>` +
+      `<td class="muted ua-cell col-client" title="${escapeHtml(r.client || "")}">${escapeHtml(r.client || "unknown")}</td>` +
+      `<td class="muted col-source">${escapeHtml(r.source || "-")}</td>` +
+      `<td class="muted mono col-intent">${escapeHtml(r.intent || "–")}</td>` +
+      `<td class="mono col-model" title="${escapeHtml(r.requested || "")}">${escapeHtml(r.requested || "-")}</td>` +
+      `<td class="mono col-route" title="${escapeHtml(hover.join("\n"))}">${route}${score}</td>` +
+      `<td class="col-status"><span class="badge ${cls}">${label}</span></td>` +
+      `<td class="num col-lat">${r.latency_ms ? r.latency_ms + " ms" : "–"}</td>` +
+      `<td class="num muted col-tokens">${(r.tokens_in || 0) + (r.tokens_out || 0) || "–"}</td>`;
   });
 }
 
@@ -1657,14 +1638,26 @@ function reasonLabel(code) {
   return LANG === "zh" ? e[0] : e[1];
 }
 
+function fallbackHasData(fb) {
+  if (!fb) return false;
+  if ((fb.requests || 0) > 0) return true;
+  if (fb.reasons && fb.reasons.length) return true;
+  if (fb.recent && fb.recent.length) return true;
+  if (fb.budget && fb.budget.length) return true;
+  return false;
+}
+
 function renderFallback(fb) {
+  const section = $("statsFallback");
   const grid = $("fallbackGrid"), box = $("statFallback");
   if (!grid) return;
-  if (!fb) {
+  if (!fallbackHasData(fb)) {
     grid.innerHTML = "";
-    if (box) box.innerHTML = '<span class="muted">' + escapeHtml(tr("网关未提供改道统计")) + "</span>";
+    if (box) box.innerHTML = "";
+    if (section) section.hidden = true;
     return;
   }
+  if (section) section.hidden = false;
   const requests = fb.requests || 0;
   const maxReroutes = fb.max_reroutes === undefined ? "–" : fb.max_reroutes;
   grid.innerHTML = `
@@ -1673,14 +1666,17 @@ function renderFallback(fb) {
     <div class="stat-card has-tip" data-tip="${tr("返回最后一个上游的原始错误")}"><div class="stat-label">${tr("全部失败")}</div><div class="stat-value" style="color:${fb.failed ? "#ff8b8e" : "var(--text-1)"};">${fb.failed || 0}</div></div>
     <div class="stat-card has-tip" data-tip="${tr("每次请求最多改道次数")}"><div class="stat-label">${tr("改道上限")}</div><div class="stat-value">${maxReroutes}</div></div>`;
 
+  const title = section ? section.querySelector(".card-title") : null;
   if (!box) return;
   const reasons = fb.reasons && fb.reasons.length ? fb.reasons : [];
   const recent = fb.recent || [];
   const budget = fb.budget || [];
-  if (!requests && !budget.length) {
-    box.innerHTML = '<span class="muted">' + escapeHtml(tr("还没有需要改道的请求")) + "</span>";
+  if (!reasons.length && !recent.length && !budget.length) {
+    box.innerHTML = "";
+    if (title) title.hidden = true;
     return;
   }
+  if (title) title.hidden = false;
 
   let html = "";
   if (reasons.length) {
@@ -1722,13 +1718,13 @@ function renderFallback(fb) {
           ? `<span class="badge err">${tr("已超（估算）")}</span>`
           : `<span class="badge ok">${tr("有余量")}</span>`}</td></tr>`).join("")}</tbody></table>`;
   }
-  box.innerHTML = html || '<span class="muted">' + escapeHtml(tr("还没有需要改道的请求")) + "</span>";
+  box.innerHTML = html;
 }
 
 const VIEWS = {
-  providers: ["厂商与模型", "管理已接入的 AI 厂商与模型，调整路由顺序"],
-  stats: ["请求统计", "每个请求打到了谁，花了多少"],
-  settings: ["设置", "平台鉴权密钥、工具包"],
+  providers: "厂商与模型",
+  stats: "请求统计",
+  settings: "设置",
 };
 
 let currentView = "providers";
@@ -1750,11 +1746,9 @@ function showView(v) {
     viewEl.classList.add("active");
   }
   const pt = $("pageTitle");
-  const pc = $("pageCrumb");
-  if (pt && VIEWS[v]) pt.textContent = tr(VIEWS[v][0]);
-  if (pc && VIEWS[v]) pc.textContent = tr(VIEWS[v][1]);
+  if (pt && VIEWS[v]) pt.textContent = tr(VIEWS[v]);
   if (v === "stats") loadStats();
-  if (v === "settings") { loadToolkit(); renderAgentView(); }
+  if (v === "settings") renderAgentView();
 }
 
 // On a phone the tabs sit behind #btnNavMenu; aria-expanded says whether they are out.
@@ -1859,127 +1853,3 @@ $("btnRefreshStats").onclick = loadStats;
 setInterval(() => {
   if (currentView === "stats") loadStats();
 }, 3000);
-
-// ============ Toolkit View ============
-async function loadToolkit() {
-  try {
-    const res = await fetch('/api/toolkit');
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    
-    const skillList = document.getElementById('skillList');
-    const skillCount = document.getElementById('skillCount');
-    const toolkitPath = document.getElementById('toolkitPath');
-    
-    skillCount.textContent = data.skills.length;
-    toolkitPath.textContent = data.path || tr('未配置');
-    
-    if (data.skills.length === 0) {
-      skillList.innerHTML = '<div class="empty-state">' + escapeHtml(tr('暂无技能，请导入工具包')) + '</div>';
-      return;
-    }
-    
-    skillList.innerHTML = data.skills.map(skill => `
-      <div class="skill-card">
-        <div class="skill-header">
-          <div class="skill-name">${escapeHtml(skill.name)}</div>
-          <div class="skill-tier">${escapeHtml(skill.tier)}</div>
-        </div>
-        <div class="skill-desc">${escapeHtml(skill.description)}</div>
-        <div class="skill-meta">
-          <span class="skill-domain">${escapeHtml(skill.domain)}</span>
-          <span class="skill-scope">${escapeHtml(skill.scope)}</span>
-        </div>
-        <div class="skill-triggers">
-          ${skill.triggers.slice(0, 5).map(t => `<span class="trigger-tag">${escapeHtml(t)}</span>`).join('')}
-          ${skill.triggers.length > 5 ? `<span class="trigger-more">+${skill.triggers.length - 5}</span>` : ''}
-        </div>
-      </div>
-    `).join('');
-  } catch (err) {
-    document.getElementById('skillList').innerHTML = 
-      `<div class="empty-state">${escapeHtml(tr('加载失败: ') + err.message)}</div>`;
-  }
-}
-
-function initToolkitView() {
-  const btnSync = document.getElementById('btnSyncToolkit');
-  const btnChooseFile = document.getElementById('btnChooseFile');
-  const fileImport = document.getElementById('fileImport');
-  const importStatus = document.getElementById('importStatus');
-  
-  // 从 GitHub 同步
-  btnSync.onclick = syncToolkitFromGitHub;
-  
-  // 离线导入
-  btnChooseFile.onclick = () => fileImport.click();
-  
-  fileImport.onchange = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    
-    importStatus.textContent = tr('导入中...');
-    importStatus.style.color = 'var(--text-2)';
-    
-    try {
-      const formData = new FormData();
-      formData.append('file', file);
-      
-      const res = await fetch('/api/toolkit/upload', {
-        method: 'POST',
-        body: formData
-      });
-      
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || `HTTP ${res.status}`);
-      }
-      
-      const result = await res.json();
-      importStatus.textContent = tr('✓ 导入成功: ') + result.message;
-      importStatus.style.color = 'var(--green)';
-      
-      // 刷新技能列表
-      loadToolkit();
-    } catch (err) {
-      importStatus.textContent = tr('✗ 导入失败: ') + err.message;
-      importStatus.style.color = 'var(--danger)';
-    }
-    
-    // 清空文件选择
-    fileImport.value = '';
-  };
-}
-
-// 初始化工具包视图
-if (document.getElementById('btnSyncToolkit')) {
-  initToolkitView();
-}
-
-// ============ Router Model Selection ============
-// Deliberately absent: /api/route ranks the catalog deterministically (toolkit_rank.go)
-// and never calls a model, so there is nothing to configure. A selector here would be a
-// control with no effect. Reintroduce this only together with a model-based router.
-
-// 从 GitHub 同步工具包
-async function syncToolkitFromGitHub() {
-  const statusEl = document.getElementById('importStatus');
-  statusEl.textContent = tr('正在从 GitHub 同步...');
-  statusEl.style.color = 'var(--text-2)';
-  
-  try {
-    const res = await fetch('/api/toolkit/sync', { method: 'POST' });
-    const data = await res.json();
-    
-    if (!res.ok) throw new Error(data.error || 'Sync failed');
-    
-    statusEl.textContent = '✓ ' + data.message;
-    statusEl.style.color = 'var(--green)';
-    
-    // 刷新技能列表
-    setTimeout(() => loadToolkit(), 1000);
-  } catch (err) {
-    statusEl.textContent = tr('✗ 同步失败: ') + err.message;
-    statusEl.style.color = 'var(--danger)';
-  }
-}

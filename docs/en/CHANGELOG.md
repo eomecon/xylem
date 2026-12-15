@@ -10,6 +10,55 @@ Versions are three-part `MAJOR.MINOR.PATCH` since 2.6.0, following
 [SemVer](https://semver.org/); a release is cut only for changes that deserve one (dependency
 bumps, CI, docs and refactors wait for the next version). See `docs/dev/release.md`.
 
+## [Unreleased]
+
+### Added
+- **One deployment path: `make deploy`.** It reads `deploy/env/<env>.env`, builds, tags both `<version>` and `stable`, runs `compose up -d`, waits for `/health`, checks the three rules, then records the image in `<XYLEM_HOME>/.last-good`. Any failure rolls back to `.last-good` automatically and explains why. `FRESH=1` skips rollback for a first install and `SKIP_BUILD=1` is for troubleshooting; the path and checks stay the same. `make stable-docker` / `make dev-docker` remain as old names for the same path.
+- **One manifest: `deploy/env/prod.env` and `deploy/env/dev.env`.** Each pins `HOST_UID`, `HOST_GID`, `XYLEM_PORT`, `XYLEM_HOME`, `XYLEM_IMAGE`, `COMPOSE_PROJECT_NAME` (prod 1001/1001/10178/`/data/xylem/prod`/`xylem-gateway:stable`/`xylem-gateway`, dev 1001/1001/10179/`/data/xylem/dev`/`xylem-gateway:dev`/`xylem-verify`). Both compose and the Makefile read them, and a missing value fails. New `make bootstrap-dirs` creates the directories once with the right owner.
+- **Three startup rules.** The container entrypoint checks that the mounted data directory is owned by `HOST_UID` and that `xylem version` matches the version stamped at build time, printing both values and exiting on a mismatch. `make deploy` additionally checks that the port holder belongs to this environment's compose project, and that container version == version tag == `xylem.version` label while `xylem.git-sha` equals the HEAD it was built from.
+- **Client and server state live in two data roots.** `ClientDir()` defaults to `~/.xylem/tui` (`XYLEM_CLIENT_DIR` overrides; the pre-split `XYLEM_CONFIG_DIR` only moves this root) and holds `credentials.json`, `tui-gateway`, `agent.yaml`, `models.json`. `ServerDir()` takes `XYLEM_HOME` from the deployment manifest (`XYLEM_SERVER_DIR` overrides) and holds `config.json`, `stats.jsonl`, `cooldown.json`, `auth_tokens.json`. An unwritable client directory does not affect the server; with an unwritable server directory, read-only commands still work.
+- **`xylem migrate-data [--apply]`.** Dry run by default: it prints a source → target → action table and touches nothing. `--apply` moves. Existing targets are never overwritten, and files such as `trajectory.jsonl` or `config.json.bak-*` are only listed. Idempotent and safe to re-run.
+- **The old layout is still readable.** When the new location is missing, reads fall back to the old `~/.xylem` root (read-only); writes always go to the new location. Startup prints one line to run `xylem migrate-data`.
+
+### Changed
+- **Production data no longer lives in anyone's home directory.** prod uses `/data/xylem/prod`, dev uses `/data/xylem/dev`; `make dev` / `make tui` / `make status` / `make stable` follow, ports stay 10179 / 10178.
+- **`xylem gateway` / `xylem docker` are documented as dev-machine only.** `--help`, `cmd.long` and `docs/guide/cli.md` say production deploys with `make deploy`; both commands still work with the host uid and `XYLEM_HOME`/`XYLEM_PORT`.
+- **The image version is stamped correctly.** The Dockerfile `-ldflags` now targets `internal/version.Version` (it pointed at a symbol that does not exist), so `xylem version` in the container matches the tag.
+- **Containers name both roots.** `XYLEM_HOME` (server root) and `XYLEM_CLIENT_DIR` are set in compose and by `xylem docker`, so the client root no longer falls inside the mount.
+- **`make deploy` shows its own evidence.** It ends by printing the env file, image tag, git sha, data directory and owner; a deployment trusts the release image and the manifest only, never the compose file or code version lying in a working directory.
+
+### Removed
+- **Bare `docker compose up` is retired.** Compose no longer carries guessable fallbacks such as `${HOST_UID:-1000}` or `${XYLEM_HOME:-${HOME}/.xylem}`; without an env file it fails outright. `.env.example` and `docker-compose.verify.yml` are deleted.
+- **`chown … || true` is retired.** A wrong owner now stops the container instead of being "fixed up" and left running.
+- **SurrealDB leftovers are gone.** The `XYLEM_SURREAL_*` documentation, the `xylem-gateway-surrealdb-1` protected container name, and `docs/design/superagent-kb.md` (a retired design that depended on SurrealDB) are deleted. The statistics projection was retired in 2.10.1; re-enabling it requires a separately run database and explicit configuration — there is no default endpoint.
+
+### Fixed
+- **`xylem tui` no longer exits when the client directory cannot be written.** Failing to store the gateway address in `tui-gateway` (the directory belongs to another user, is a read-only mount, or is a container volume) used to abort the command with `permission denied`, both for `--gateway` and for an address typed into the address box. It now prints one warning and uses that address for this run; an empty or non-http(s) address is still refused and nothing is written.
+
+## [2.10.2] - 2026-12-15
+
+### Added
+- **The CLI can start the gateway in the background.** `xylem gateway [--addr :10178]` starts the same server as `xylem serve`, detaches it, then prints the listen address, the child pid and the log path and returns. The process it started is recorded in `gateway-run.json` in the config directory, and output is appended to `gateway.log` (mode 0600). If the port is taken, the command exits with an error and does not signal any other process. `xylem serve` still runs in the foreground and writes no run state.
+- **`xylem docker` starts from a local image.** `xylem docker` and `xylem gateway docker` run `docker run -d` and return. The container is named `xylem-gateway` and labeled `xylem.gateway=1`. If the port is taken or that name already exists, the command exits without stopping or removing anything. The names `xylem-gateway-gateway-1`, `xylem-gateway-surrealdb-1` and `xylem-kq-db` are refused.
+- **`xylem update` can name a version and restart the recorded gateway.** `update` and `upgrade` do the same thing. With no arguments, a newer release is downloaded and the one gateway still running from the recorded state is restarted; if this binary is already current, nothing is downloaded and nothing is restarted. `xylem update gateway` brings the binary up to the latest release (no download when it is already current) and then restarts that gateway anyway. A version is accepted only as `2.10.2` or `v2.10.2`, in either order with `gateway`. An older version is refused: no download, no restart. With no state, a mismatch, or a gateway that is not running, only the binary is handled. The command does not start a gateway that was not running, and it does not touch other containers. A local restart signals only the process that matched this run; a container restart rebuilds only the container labeled `xylem.gateway=1`. On Windows the command line cannot be read, so a process is never stopped by pid.
+- **The TUI remembers the gateway address, and the address box accepts paste.** `xylem tui --gateway` given once stores the normalized http/https address in `tui-gateway` in the config directory (mode 0600). That file is not `config.json` and not `credentials.json`. Startup prints the address in use. The next run can omit `--gateway` and reads the file; specifying it again replaces it. The address box accepts paste: newlines and control characters are removed and the text is shown immediately, and Enter is what connects. Enter on a new valid address stores it too. Enter on an empty field still uses the current default and does not store that default. When nothing was ever specified, the address is `XYLEM_GATEWAY_URL` or `http://127.0.0.1:10178`, and that default is not stored. An empty address, or one that is not http/https, is not stored and the TUI does not open. A failed connection does not erase the last valid address. The environment variable does not replace a remembered address. `login`, `setup` and `status` do not use this file.
+
+### Changed
+- **The install script's `gateway` returns after a background start, and accepts `update`** (`scripts/install.sh`, `scripts/install.ps1`). `gateway` now runs `xylem gateway` and returns, instead of holding the terminal. `docker` now runs `xylem docker`. A new positional word `update` combines with a version and with `gateway`: after that CLI version is installed, the script runs `xylem update gateway` and passes the version when one was given. `update` cannot be combined with `docker`. With none of `gateway`, `docker` or `update`, the script still only installs the CLI. `XYLEM_INSTALL_DRY_RUN=1` still exits before any download or docker command.
+
+### Fixed
+- **A Gitee release can be created.** `scripts/upload-release.sh` sends `target_commitish` when it creates the Gitee release, and it takes the notes from the `## [version]` heading in the changelog. The mirror syncs the code and tags before it uploads artifacts.
+
+## [2.10.1] - 2026-12-15
+
+### Added
+- **The install script can start the gateway** (`scripts/install.sh`, `scripts/install.ps1`): positional words `gateway` and `docker` combine with `--repo` and a `vX.Y.Z` version in any order. With neither word, the script still only installs the CLI and prints `xylem serve` / `tui` / `status`. `gateway` then runs `xylem serve` in the foreground (host port `XYLEM_PORT`, default 10178; data directory `XYLEM_HOME`, default `~/.xylem`). `docker`, or `gateway docker`, installs the host CLI and then runs the gateway in Docker: it downloads the Linux release archive for this machine's architecture, writes a temporary Alpine Dockerfile that only copies that binary, and `docker build`s / `docker run -d`s it locally (the container listens on 10178, the data directory is mounted at `/home/xylem/.xylem` with `HOME` and `XYLEM_CONFIG_DIR` set there; Linux and macOS run as the host uid:gid). The local tag defaults to `xylem-gateway:stable` (`XYLEM_IMAGE` overrides it). No clone, no compile, no push. If the host port is taken, the script names that port and exits without stopping or removing containers. On Windows, if a POSIX uid/gid is not available, the script says so and does not invent one. `XYLEM_INSTALL_DRY_RUN=1` exits after parsing arguments.
+
+### Removed
+- **Execution trajectories and the knowledge base are gone.** The gateway no longer writes `trajectory.jsonl`, backfills `step_event`, or trims that file by `retention_days` at startup. `POST /api/knowledge/query` and the pre-request injection of past fixes are gone too. A leftover `trajectory` or `knowledge` section in an old config is ignored on load and dropped on the next save; it does not stop startup.
+- **SurrealDB is gone.** Config, the request ledger and cooldown now use local files only (`config.json`, `stats.jsonl`, cooldown). A leftover `storage.surrealdb` section in an old file is ignored on load and dropped on the next save; it does not stop startup. Device-login tokens are written to `auth_tokens.json` in the config directory (mode 0600), so the console can still list and revoke them after a restart.
+- **The toolkit is gone.** `/api/toolkit`, `/api/toolkit/upload`, `/api/toolkit/sync`, `/api/toolkit/{name}`, `/api/route` and the `xylem toolkit` CLI are no longer provided. The console settings page no longer shows a toolkit section.
+
 ## [2.10.0] - 2026-12-13
 
 ### Added
@@ -166,7 +215,7 @@ bumps, CI, docs and refactors wait for the next version). See `docs/dev/release.
 - **Deterministic scoring for `/api/route`**: no more full-catalog response for every input.
   Skills are scored by trigger(3.0) / name(2.0) / domain(1.5) / action(1.5) / tag(1.0) /
   long description words(0.5); hits return score-descending, a total miss falls back to the
-  full catalog. Each candidate carries `score` and `reason` (e.g. `trigger:调试`) so ranking
+  full catalog. Each candidate carries `score` and `reason` (e.g. `trigger:<keyword>`) so ranking
   is auditable. `top_n` in the request body caps the list; ties break on skill name so the
   candidate order never drifts for the same input. ASCII keywords match whole words only
   (`fix` does not hit `fixture`), CJK falls back to substring. Measured on 12 typical inputs:

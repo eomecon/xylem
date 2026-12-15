@@ -18,13 +18,14 @@ Auxiliary endpoints:
 |---|---|---|
 | GET | `/health` | Health check, returns `{"status":"ok"}` |
 | GET | `/v1/models` | Model list, in both OpenAI and Anthropic shapes: `{"object":"list","data":[…],"has_more":false}`. Each item carries `id`/`display_name`/`type` plus `context_length` (= `max_context`), and the list includes two aliases, `auto` and `xylem-auto-1.1`, whose window is the smallest among available models — so a client probing for context size gets the real value instead of its own 256K default |
-| GET\|PUT | `/api/config` | Read (key masked) / save the full config |
-| GET\|POST | `/api/providers` | List providers / add one |
-| DELETE | `/api/providers/:name` | Delete a provider |
-| GET | `/api/providers/:name/models` | Read `/models` from the provider itself, for the console dropdown |
+| GET / PUT | `/api/config` | Read (key masked) / save the full config |
+| GET / POST | `/api/providers` | List providers / add one |
+| DELETE | `/api/providers/{name}` | Delete a provider |
+| GET | `/api/providers/{name}/models` | Read `/models` from the provider itself, for the console dropdown |
 | POST | `/api/models` | Add a model |
 | DELETE | `/api/models?provider=&name=` | Delete a model (passed as query parameters, since model names may contain `/`) |
 | GET | `/api/stats` | Request stats and recent traces |
+| GET | `/api/fallback` | Reroute counts and failure reasons (with quota estimate) |
 | GET | `/install` | Install script |
 | GET | `/download/xylem` | Binary (the executable currently running) |
 | GET | `/ui/` | Console |
@@ -94,13 +95,15 @@ already seen part of the content, and a replay would duplicate text. A failure b
 
 ## Current auth
 
-With a platform key (`api_key`) configured, the three inference entries require:
+The three inference entries require a device token (issued by `xylem login`; loopback and private-network
+peers are trusted by default):
 
-```
-Authorization: Bearer <key>
+```text
+Authorization: Bearer <token>
 # or
-X-Api-Key: <key>
+X-Api-Key: <token>
 ```
 
+The platform key in the config file (`api_key`) is deprecated and no longer used for auth.
 `/health`, `/v1/models`, `/api/*`, `/ui/`, `/install` and `/download/xylem` are **not** checked.
 By default the gateway should listen only on localhost or the internal network.

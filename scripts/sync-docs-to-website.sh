@@ -24,7 +24,7 @@ OUT="$DEST_ROOT/src/content/docs/xylem"
 
 mkdir -p "$OUT"
 python3 - "$OUT" "$SRC_ROOT/docs" <<'PY'
-import json, pathlib, re, sys
+import json, os, pathlib, re, sys
 
 out = pathlib.Path(sys.argv[1])
 docs = pathlib.Path(sys.argv[2])
@@ -33,23 +33,18 @@ docs = pathlib.Path(sys.argv[2])
 PLAN = [
     ("guide", "configuration", "guide-configuration", 1),
     ("guide", "cli", "guide-cli", 2),
-    ("guide", "surrealdb", "guide-surrealdb", 3),
-    ("guide", "troubleshooting", "guide-troubleshooting", 4),
-    ("design", "architecture", "design-architecture", 5),
-    ("design", "protocols", "design-protocols", 6),
-    ("design", "routing", "design-routing", 7),
-    ("design", "surrealdb-integration", "design-surrealdb-integration", 8),
-    ("design", "surrealdb-integration-design", "design-surrealdb-integration-design", 9),
-    ("design", "unavailable-cooldown", "design-unavailable-cooldown", 10),
-    ("design", "superagent-kb", "design-superagent-kb", 11),
-    ("design", "superagent-p0", "design-superagent-p0", 12),
-    ("design", "toolkit-prd", "design-toolkit-prd", 13),
-    ("design", "toolkit-format", "design-toolkit-format", 14),
-    ("dev", "development", "dev-development", 15),
-    ("dev", "workflow", "dev-workflow", 16),
-    ("dev", "release", "dev-release", 17),
-    ("dev", "environments", "dev-environments", 18),
-    ("dev", "for-owner", "dev-for-owner", 19),
+    ("guide", "troubleshooting", "guide-troubleshooting", 3),
+    ("design", "architecture", "design-architecture", 4),
+    ("design", "protocols", "design-protocols", 5),
+    ("design", "routing", "design-routing", 6),
+    ("design", "unavailable-cooldown", "design-unavailable-cooldown", 7),
+    ("design", "superagent-kb", "design-superagent-kb", 8),
+    ("design", "superagent-p0", "design-superagent-p0", 9),
+    ("dev", "development", "dev-development", 10),
+    ("dev", "workflow", "dev-workflow", 11),
+    ("dev", "release", "dev-release", 12),
+    ("dev", "environments", "dev-environments", 13),
+    ("dev", "for-owner", "dev-for-owner", 14),
 ]
 
 # 源文件相对路径 → slug，用来把文档之间的相对链接改成站点地址
@@ -61,10 +56,10 @@ REPO = "https://github.com/eomecon/xylem/blob/main"
 def rewrite_links(text, src_rel, lang):
     """文档之间的相对链接改成站点地址；仓库里其他文件改成 GitHub 地址。
 
-    源文件在 docs/<section>/ 下，英文版在 docs/en/<section>/ —— 都按中文版的位置解析，
-    否则英文版多一层目录，../../ 会指到 docs/ 里去。
+    相对链接按源文件自己的位置解析：中文版在 docs/<section>/，英文版在 docs/en/<section>/。
+    这样同一份链接在仓库里点得开，在站点上也指得对。
     """
-    base = (docs / src_rel).parent
+    base = (docs / src_rel).parent if lang == "zh" else (docs / "en" / src_rel).parent
     repo_root = docs.parent
 
     def repl(match):
@@ -79,14 +74,16 @@ def rewrite_links(text, src_rel, lang):
         except ValueError:
             pass
         else:
-            slug = SLUGS.get(rel)
+            # 英文源在 docs/en/ 下，查 slug 时去掉这层前缀；查不到仍按原路径回退 GitHub
+            page_rel = rel[len("en/"):] if rel.startswith("en/") else rel
+            slug = SLUGS.get(page_rel)
             if slug:
                 return f"]({SITE}/{lang}/docs/xylem/{slug}{suffix})"
             return f"]({REPO}/docs/{rel}{suffix})"
         # 仓库里文档以外的文件（config/example.json、.github/release.yml、AGENTS.md…）
-        try:
-            rel_repo = resolved.relative_to(repo_root.resolve()).as_posix()
-        except ValueError:
+        # 用 normpath 折叠 ../ 而不 resolve：链接目标即使还没创建，也能得到规整的仓库路径
+        rel_repo = os.path.relpath(os.path.normpath(base / path), repo_root).replace(os.sep, "/")
+        if rel_repo.startswith(".."):
             return match.group(0)
         return f"]({REPO}/{rel_repo}{suffix})"
 

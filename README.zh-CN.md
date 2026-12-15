@@ -32,8 +32,6 @@ Xylem 走完这一公里：
 - [x] **失败自动降级** —— 厂商冷却后改走备用模型，响应带 `x_fallback` 标记
 - [x] **Prompt 缓存（默认开启）** —— Anthropic 的 `cache_control` 原样透传，网关也会按需打断点；统计里分得清缓存写入与命中，长会话省钱
 - [x] **死循环熔断（默认开启）** —— 同一会话连续重复同一个工具调用时直接拦下并提示换思路，不再把上游和账单刷满
-- [x] **执行轨迹沉淀（默认开启）** —— 每次成功或失败的修复记成轨迹（`trajectory.jsonl` + SurrealDB 投影），可按命令反查「哪次改动解决了它」
-- [x] **知识库主动注入（默认开启）** —— 再遇到同类报错时自动把沉淀的解法注入上下文，Agent 不用从零试错
 - [x] **模型表自动同步** —— 从 models.dev 拉取，新增模型不用改代码、不用重打包
 - [x] **零依赖单文件** —— `xylem` 一个二进制，网关 + CLI + 控制台静态资源都在里面
 
@@ -93,24 +91,28 @@ xylem status                           # 网关状态 / 可用模型 / 各 Agent
 
 **（可选）Docker 一键启动**
 
-克隆仓库后 `make stable-docker` 自动构建并启动正式栈（gateway + SurrealDB）：
+不用克隆仓库。这一行会装上 CLI，并用对应架构的 Linux 发布包在本机做镜像、后台跑起网关（数据在 `~/.xylem`，端口 `10178`）：
 
 ```bash
-git clone https://github.com/eomecon/xylem.git
-cd xylem
-make stable-docker
+curl -fsSL https://eomecon.com/xylem/install.sh | sh -s -- docker
 ```
 
-`make stable-docker` 会自动创建 `.env`、构建 `xylem-gateway:stable` 镜像并启动容器。
-网关监听 `:10178`，SurrealDB 监听 `:20202`。详见 [SurrealDB 启动指南](https://eomecon.com/zh/docs/xylem/guide-surrealdb)。
-只想写代码调试、不想动正式数据时，用 `make dev`（本地二进制，`:10179`，数据在 `~/.xylem-verify`）。
+`gateway docker` 与上面相同。只要本机进程、不要容器时：
 
-**SurrealDB 集成（默认开启）**
+```bash
+curl -fsSL https://eomecon.com/xylem/install.sh | sh -s -- gateway
+```
 
-请求日志的结构化查询、实时订阅、14 天历史保留、执行轨迹与知识库都走 SurrealDB，默认开启；
-连不上数据库时自动降级回文件账本（`stats.jsonl` / `trajectory.jsonl`），网关照常服务，
-显式写 `storage.surrealdb.enable: false` 才关闭。部署有 docker-compose 全栈与本地两种方式，
-步骤、配置字段、认证与排错见 [SurrealDB 集成：启动指南](https://eomecon.com/zh/docs/xylem/guide-surrealdb)。
+Windows 用同一对词（`docker` 同样取 Linux 发布包做本地镜像，不克隆仓库）：
+
+```powershell
+& ([scriptblock]::Create((irm https://eomecon.com/xylem/install.ps1))) docker
+```
+
+宿主端口用 `XYLEM_PORT`（默认 10178），数据目录用 `XYLEM_HOME`（默认 `~/.xylem`），本地镜像标签用 `XYLEM_IMAGE`（默认 `xylem-gateway:stable`）。端口已被占用时脚本会说明是哪个端口并退出，不会停掉已有容器。
+
+已经克隆了本仓库的，在仓库目录执行 `make deploy` 按 `deploy/env/prod.env` 部署正式栈（数据在 `/data/xylem/prod`），
+或 `make dev` 用本地二进制在 `:10179` 调试（数据在 `/data/xylem/dev`）。默认值只有 `deploy/env/*.env` 一处。
 
 ## 支持矩阵
 
@@ -118,9 +120,9 @@ make stable-docker
 |---|---|---|
 | Claude Code | Anthropic Messages | `~/.claude/settings.json` |
 | Codex CLI | OpenAI Responses | `~/.codex/config.toml` |
-| OpenCode | OpenAI Chat | `~/.config/opencode/config.json` |
-| omp | OpenAI Chat | `~/.omp/config.json` |
-| Hermes Agent | OpenAI Chat | `~/.hermes/config.json` |
+| OpenCode | OpenAI Chat | `~/.config/opencode/opencode.json` |
+| omp | OpenAI Chat | `~/.omp/agent/models.yml` + `config.yml` |
+| Hermes Agent | OpenAI Chat | `~/.hermes/config.yaml` |
 
 ## 和同类比
 
@@ -135,14 +137,13 @@ make stable-docker
 
 ## 文档
 
-按用途分三类，全部索引见 [docs/](docs/README.md)。
+按用途分三类，全部索引见 [docs/README.md](docs/README.md)。
 
 | 分类 | 文档 | 内容 |
 |---|---|---|
 | 使用 | [配置](https://eomecon.com/zh/docs/xylem/guide-configuration) | `~/.xylem/config.json` 字段、权限、迁移 |
 | 使用 | [CLI](https://eomecon.com/zh/docs/xylem/guide-cli) | 子命令、参数优先级、写入位置 |
 | 使用 | [排错](https://eomecon.com/zh/docs/xylem/guide-troubleshooting) | 常见问题与已知坑 |
-| 使用 | [SurrealDB](https://eomecon.com/zh/docs/xylem/guide-surrealdb) | Docker Compose / 本地两种启动、配置字段、认证与排错 |
 | 设计 | [架构](https://eomecon.com/zh/docs/xylem/design-architecture) | 数据流、分层职责、目录约定、生成物 |
 | 设计 | [协议入口](https://eomecon.com/zh/docs/xylem/design-protocols) | 三套入口、请求转换、SSE、鉴权现状 |
 | 设计 | [路由](https://eomecon.com/zh/docs/xylem/design-routing) | 寻址方式、优先级、兜底、停用开关 |
@@ -151,7 +152,7 @@ make stable-docker
 
 ## 安全边界
 
-- 只有三个推理入口校验 key（`Authorization: Bearer` 或 `X-Api-Key`）
+- 只有三个推理入口校验身份（`xylem login` 的设备 token，或 `Authorization: Bearer` / `X-Api-Key`）；本机与私网默认信任
 - `/api/*`、`/ui/`、`/v1/models`、`/install`、`/download/xylem` 目前不校验——**不要直接暴露公网**
 - 统计追加到 `~/.xylem/stats.jsonl`（重启保留，超过 5000 行自动截断到最近 2000 行）
 
@@ -169,6 +170,10 @@ make stable-docker
 打 `v*` tag 触发 Actions，交叉编译 darwin/linux/windows × amd64/arm64，产出 `xylem_<os>_<arch>.tar.gz`
 与 `checksums.txt`。完整流程见 [docs/dev/release.md](https://eomecon.com/zh/docs/xylem/dev-release)，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
+## AI 辅助说明
+
+本项目由 AI 辅助开发（代码、文档、测试）。使用时请自行检查与验证，AI 生成内容可能存在错误或不完整。
+
 ## License
 
-MIT License - see [LICENSE](LICENSE) for details.
+MIT 许可证，详见 [LICENSE](LICENSE)。

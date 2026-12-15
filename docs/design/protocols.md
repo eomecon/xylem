@@ -18,13 +18,14 @@ Xylem 提供三个入口，内部统一成一种结构。客户端不用知道�
 |---|---|---|
 | GET | `/health` | 健康检查，返回 `{"status":"ok"}` |
 | GET | `/v1/models` | 模型清单，OpenAI/Anthropic 双形状：`{"object":"list","data":[…],"has_more":false}`，每项带 `id`/`display_name`/`type` 与 `context_length`（= `max_context`），并包含 `auto` 与 `xylem-auto-1.1` 两条别名，窗口取可用模型里的最小值——客户端探测上下文时据此得到真实值，而不是自己的默认 256K |
-| GET\|PUT | `/api/config` | 读取（key 掩码）/ 保存完整配置 |
-| GET\|POST | `/api/providers` | 厂商列表 / 新增 |
-| DELETE | `/api/providers/:name` | 删除厂商 |
-| GET | `/api/providers/:name/models` | 读取厂商自身 `/models`，供控制台下拉选择 |
+| GET / PUT | `/api/config` | 读取（key 掩码）/ 保存完整配置 |
+| GET / POST | `/api/providers` | 厂商列表 / 新增 |
+| DELETE | `/api/providers/{name}` | 删除厂商 |
+| GET | `/api/providers/{name}/models` | 读取厂商自身 `/models`，供控制台下拉选择 |
 | POST | `/api/models` | 新增模型 |
 | DELETE | `/api/models?provider=&name=` | 删除模型（查询参数传，模型名可能含 `/`） |
 | GET | `/api/stats` | 请求统计与最近留痕 |
+| GET | `/api/fallback` | 改道与失败原因汇总（含额度估算） |
 | GET | `/install` | 安装脚本 |
 | GET | `/download/xylem` | 二进制（即当前运行的可执行文件） |
 | GET | `/ui/` | 控制台 |
@@ -93,13 +94,14 @@ Xylem 提供三个入口，内部统一成一种结构。客户端不用知道�
 
 ## 鉴权现状
 
-配置了平台 key（`api_key`）后，三个推理入口要求：
+三个推理入口要求设备 token（`xylem login` 签发；本机 / 私网回环地址默认放行）：
 
-```
-Authorization: Bearer <key>
+```text
+Authorization: Bearer <token>
 # 或
-X-Api-Key: <key>
+X-Api-Key: <token>
 ```
 
+配置里的平台 key（`api_key`）已废弃，不再参与认证。
 `/health`、`/v1/models`、`/api/*`、`/ui/`、`/install`、`/download/xylem` **不校验**。
 网关默认只应监听本机或内网。

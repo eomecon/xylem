@@ -62,27 +62,37 @@ xylem status                           # gateway status / models / current agent
 ```
 
 Write targets: Claude Code → `~/.claude/settings.json`; Codex CLI → `~/.codex/config.toml`.
-Both are backed up to `*.bak-<timestamp>` first. Building from source: [docs/dev/development.md](https://eomecon.com/en/docs/xylem/dev-development) (Chinese).
+Both are backed up to `*.bak-<timestamp>` first. Building from source: [docs/dev/development.md](https://eomecon.com/en/docs/xylem/dev-development).
 
 **(Optional) Docker one-command startup**
 
-Clone the repo and run `make stable-docker` to build and start the production stack (gateway + SurrealDB):
+No clone required. This installs the CLI, builds a local image from the Linux release binary for this machine's architecture, and starts the gateway in the background (data in `~/.xylem`, port `10178`):
 
 ```bash
-git clone {{clone_url}}
-cd xylem
-make stable-docker
+curl -fsSL https://eomecon.com/xylem/install.sh | sh -s -- docker
 ```
 
-`make stable-docker` auto-creates `.env`, builds the `xylem-gateway:stable` image and starts containers.
-Gateway listens on `:10178`, SurrealDB on `:20202`. For local coding without touching production data, use
-`make dev` (local binary, `:10179`, data in `~/.xylem-verify`). See [SurrealDB startup guide](https://eomecon.com/en/docs/xylem/guide-surrealdb) (Chinese).
+`gateway docker` does the same thing. To run the gateway as a local process instead of a container:
+
+```bash
+curl -fsSL https://eomecon.com/xylem/install.sh | sh -s -- gateway
+```
+
+Windows takes the same two words (`docker` also builds that local image from the Linux release; it does not clone the repo):
+
+```powershell
+& ([scriptblock]::Create((irm https://eomecon.com/xylem/install.ps1))) docker
+```
+
+`XYLEM_PORT` sets the host port (default 10178), `XYLEM_HOME` sets the data directory (default `~/.xylem`), and `XYLEM_IMAGE` sets the local image tag (default `xylem-gateway:stable`). If the port is already in use, the script names that port and exits without stopping existing containers.
+
+If you already have the repository, `make deploy` deploys the production stack from `deploy/env/prod.env`
+(data in `/data/xylem/prod`), and `make dev` runs a local binary on `:10179` with data in `/data/xylem/dev`.
+Defaults live only in `deploy/env/*.env`.
 
 ## Documentation
 
-Docs are currently written in Chinese.
-
-The documents below are written in Chinese for now — English translations are in progress.
+Every page below ships in English and Chinese, with a language switch at the site.
 
 | Document | Contents |
 |---|---|
@@ -94,13 +104,14 @@ The documents below are written in Chinese for now — English translations are 
 | [Development](https://eomecon.com/en/docs/xylem/dev-development) | Toolchain, build, adding routes, code conventions |
 | [Release](https://eomecon.com/en/docs/xylem/dev-release) | Versioning, tag flow, release notes |
 | [Troubleshooting](https://eomecon.com/en/docs/xylem/guide-troubleshooting) | Common issues and known pitfalls |
-| [SurrealDB](https://eomecon.com/en/docs/xylem/guide-surrealdb) | Docker Compose / local startup, config fields, auth, troubleshooting |
+
+Agents and the files `xylem tui` / `xylem setup` write (`claude`, `codex`, `opencode`, `omp`, `hermes`): see the [CLI guide](https://eomecon.com/en/docs/xylem/guide-cli).
 
 ## Security boundary
 
-- Only the three inference entrypoints verify a key (`Authorization: Bearer` or `X-Api-Key`)
+- Only the three inference entrypoints require auth (a device token via `xylem login`, or `Authorization: Bearer` / `X-Api-Key`); loopback and private networks are trusted by default
 - `/api/*`, `/ui/`, `/v1/models`, `/install`, `/download/xylem` are currently unauthenticated — **do not expose the gateway to the public internet**
-- Stats live in memory (last 200 entries) and reset on restart
+- Stats append to `~/.xylem/stats.jsonl`; counters survive a restart and the file is trimmed past 5000 lines
 
 ## Contributing
 
@@ -113,7 +124,11 @@ toolchain (`app/routes_gen.go` is produced by `go run ./tools/genroutes` from `r
 
 Pushing a `v*` tag triggers Actions, cross-compiling darwin/linux/windows × amd64/arm64 into
 `xylem_<os>_<arch>.tar.gz` plus `checksums.txt`. Full flow: [docs/release.md](https://eomecon.com/en/docs/xylem/dev-release);
-changes: [CHANGELOG.en.md](CHANGELOG.md).
+changes: [CHANGELOG.md](docs/en/CHANGELOG.md).
+
+## AI Assistance Notice
+
+This project is developed with AI assistance (code, documentation, tests). Please verify and validate on your own when using it. AI-generated content may contain errors or be incomplete.
 
 ## License
 

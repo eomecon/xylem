@@ -40,7 +40,7 @@ Xylem 把选型收成三种写法，覆盖所有场景：
 
 同一厂商的候选模型按意图打分：
 
-```
+```text
 score = 质量带内(0 或 -10+quality) + 成本权重×(1-归一成本) + 延迟权重×(1-归一延迟) - 健康惩罚
 ```
 
@@ -82,7 +82,7 @@ score = 质量带内(0 或 -10+quality) + 成本权重×(1-归一成本) + 延�
 
 `intent_stats` 按意图汇总，便于看聚合变化出在哪个分子：
 
-```
+```text
 intent_stats.chat = { requests, errors, tokens_in, tokens_out, cached_in, score_samples, avg_score }
 ```
 
@@ -154,7 +154,7 @@ intent_stats.chat = { requests, errors, tokens_in, tokens_out, cached_in, score_
 
 ## 评估意图规则是否适用
 
-`classfile` 即本仓的意图分类规则（`router_intent.go` 的 `signal` 表）。判断它是否适用于你的场景，
+本仓的意图分类规则就是 `router_intent.go` 里的 `signal` 表。判断它是否适用于你的场景，
 按下面四条核对，而不是凭感觉：
 
 1. **Agent 回合**：带 `tools` 的请求一律 `code`。如果你的业务把工具定义常开在闲聊上，`chat`

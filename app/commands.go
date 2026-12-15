@@ -17,7 +17,10 @@ import (
 // One binary plays both roles: gateway and agent setup CLI:
 //
 //	xylem            print help
-//	xylem serve      start the gateway
+//	xylem serve      start the gateway in the foreground
+//	xylem gateway    start the gateway in the background and return
+//	xylem docker     start the gateway in Docker and return
+//	xylem update     upgrade; optional gateway and version arguments
 //	xylem tui        open the TUI (choose agent and model)
 //	xylem status     show gateway and agent status
 //	xylem setup      write agent config non-interactively
@@ -35,48 +38,63 @@ func newRootCmd() *cobra.Command {
 	root.PersistentPreRun = func(cmd *cobra.Command, args []string) {
 		lang, _ := cmd.Flags().GetString("lang")
 		cli.InitLanguage(lang)
-		// Language may already have been used for Short/Long before parsing; reset it to the final language here
+		// Language may already be used for Short/Long before parsing; reset it to the final language here
 		root.Short = i18n.T("cmd.short")
 		root.Long = i18n.T("cmd.long")
 		refreshCommands(root)
+		// One line on stderr while files still sit in the pre-split directory.
+		// `migrate-data` itself must not print it above its own table.
+		if cmd.Name() != "migrate-data" {
+			cli.WarnLegacyLayout()
+		}
 	}
 	root.PersistentFlags().String("lang", "", i18n.T("cmd.flag_lang"))
 
-	var addr string
+	var serveAddr string
 	serve := &cobra.Command{
-		Use:   "serve",
-		Short: i18n.T("cmd.serve.short"),
+		Use:          "serve",
+		Short:        i18n.T("cmd.serve.short"),
+		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if core.MigrateLegacyConfig() != "" {
-				fmt.Println(i18n.Tf("log.migrated", core.DefaultRegistryPath()))
-			}
-			// The console adds models by name only, so the table has to exist
-			// before the first POST; a failure is a warning, never a hard stop.
-			if modelspec.NeedsSync() {
-				if _, err := modelspec.EnsureLocal(); err != nil {
-					fmt.Fprintln(os.Stderr, i18n.Tf("setup.table_warn", err))
-				}
-			}
-			return serveApp(addr)
+			return startLocal(serveAddr)
 		},
 	}
-	serve.Flags().StringVar(&addr, "addr", ":10178", i18n.T("cmd.serve.addr"))
+	serve.Flags().StringVar(&serveAddr, "addr", ":10178", i18n.T("cmd.serve.addr"))
 	root.AddCommand(serve)
+
+	var gatewayAddr string
+	gateway := &cobra.Command{
+		Use:          "gateway",
+		Short:        i18n.T("cmd.gateway.short"),
+		SilenceUsage: true,
+		Args:         cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cli.StartBackgroundGateway(gatewayAddr)
+		},
+	}
+	gateway.Flags().StringVar(&gatewayAddr, "addr", ":10178", i18n.T("cmd.serve.addr"))
+	gateway.AddCommand(newDockerCommand())
+	root.AddCommand(gateway)
+	root.AddCommand(newDockerCommand())
 
 	tuiCmd := &cobra.Command{
 		Use:   "tui",
 		Short: i18n.T("cmd.tui.short"),
+		Long:  i18n.T("cmd.tui.long"),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			gw, _ := cmd.Flags().GetString("gateway")
+			gw, err := prepareTUIGateway(cmd)
+			if err != nil {
+				return err
+			}
 			return cli.RunTUI(gw)
 		},
 	}
-	tuiCmd.Flags().String("gateway", cli.DefaultGatewayURL(), i18n.T("setup.flag_gateway"))
+	tuiCmd.Flags().String("gateway", cli.DefaultGatewayURL(), i18n.T("cmd.tui.flag_gateway"))
 	root.AddCommand(tuiCmd)
 
 	loginCmd := &cobra.Command{
 		Use:                "login",
-		Short:              "设备码登录网关，token 存入 ~/.xylem/credentials.json",
+		Short:              "设备码登录网关，token 存入 ~/.xylem/tui/credentials.json",
 		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if code := cli.RunLogin(args); code != 0 {
@@ -138,6 +156,18 @@ func newRootCmd() *cobra.Command {
 		},
 	}
 	root.AddCommand(setup)
+
+	root.AddCommand(&cobra.Command{
+		Use:                "migrate-data",
+		Short:              i18n.T("cmd.migrate.short"),
+		DisableFlagParsing: true, // --apply is parsed by cli.RunMigrateData
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if code := cli.RunMigrateData(args); code != 0 {
+				os.Exit(code)
+			}
+			return nil
+		},
+	})
 
 	root.AddCommand(&cobra.Command{
 		Use:   "status",
@@ -208,33 +238,72 @@ func newRootCmd() *cobra.Command {
 		},
 	})
 
+	upgrade := func(cmd *cobra.Command, args []string) error {
+		if code := cli.RunUpgrade(args); code != 0 {
+			os.Exit(code)
+		}
+		return nil
+	}
+	upgradeArgs := func(cmd *cobra.Command, args []string) error {
+		return cli.ParseUpgradeArgs(args)
+	}
 	root.AddCommand(&cobra.Command{
-		Use:   "upgrade",
-		Short: i18n.T("cmd.upgrade.short"),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if code := cli.RunUpgrade(); code != 0 {
-				os.Exit(code)
-			}
-			return nil
-		},
+		Use:          "upgrade [gateway] [version]",
+		Short:        i18n.T("cmd.upgrade.short"),
+		Long:         i18n.T("cmd.update.long"),
+		SilenceUsage: true,
+		Args:         upgradeArgs,
+		RunE:         upgrade,
 	})
-
 	root.AddCommand(&cobra.Command{
-		Use:   "toolkit [list|sync|import|show|convert]",
-		Short: "Manage AI agent toolkit skills",
-		// toolkit parses its own arguments: `convert <dir> --write --prune` would
-		// otherwise be rejected as an unknown flag by cobra before it ever
-		// reaches RunToolkit.
-		DisableFlagParsing: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if code := cli.RunToolkit(args); code != 0 {
-				os.Exit(code)
-			}
-			return nil
-		},
+		Use:          "update [gateway] [version]",
+		Short:        i18n.T("cmd.update.short"),
+		Long:         i18n.T("cmd.update.long"),
+		SilenceUsage: true,
+		Args:         upgradeArgs,
+		RunE:         upgrade,
 	})
 
 	return root
+}
+
+// startLocal is xylem serve. It stays in the foreground and writes no state.
+func startLocal(addr string) error {
+	if core.MigrateLegacyConfig() != "" {
+		fmt.Println(i18n.Tf("log.migrated", core.DefaultRegistryPath()))
+	}
+	// The console adds models by name only, so the table has to exist
+	// before the first POST; a failure is a warning, never a hard stop.
+	if modelspec.NeedsSync() {
+		if _, err := modelspec.EnsureLocal(); err != nil {
+			fmt.Fprintln(os.Stderr, i18n.Tf("setup.table_warn", err))
+		}
+	}
+	return serveApp(addr)
+}
+
+func newDockerCommand() *cobra.Command {
+	var opts cli.DockerOptions
+	var dryRun bool
+	cmd := &cobra.Command{
+		Use:          "docker",
+		Short:        i18n.T("cmd.docker.short"),
+		SilenceUsage: true,
+		Args:         cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			opts.DryRun = dryRun
+			if code := cli.StartDocker(opts); code != 0 {
+				os.Exit(code)
+			}
+			return nil
+		},
+	}
+	cmd.Flags().IntVar(&opts.Port, "port", cli.DefaultDockerPort(), i18n.T("cmd.docker.port"))
+	cmd.Flags().StringVar(&opts.Image, "image", cli.DefaultDockerImage(), i18n.T("cmd.docker.image"))
+	cmd.Flags().StringVar(&opts.DataDir, "data", "", i18n.T("cmd.docker.data"))
+	cmd.Flags().StringVar(&opts.Name, "name", cli.DefaultContainerName, i18n.T("cmd.docker.name"))
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, i18n.T("cmd.docker.dry_run"))
+	return cmd
 }
 
 func main() {
@@ -261,10 +330,27 @@ func preparseLang(argv []string) {
 	}
 }
 
+// prepareTUIGateway resolves this invocation's gateway and prints it.
+// An invalid --gateway returns before the TUI starts and does not write.
+func prepareTUIGateway(cmd *cobra.Command) (string, error) {
+	raw, err := cmd.Flags().GetString("gateway")
+	if err != nil {
+		return "", err
+	}
+	gw, err := cli.ResolveTUIGateway(raw, cmd.Flags().Changed("gateway"))
+	if err != nil {
+		return "", err
+	}
+	fmt.Fprintln(cmd.OutOrStdout(), i18n.Tf("tui.using_gateway", gw))
+	return gw, nil
+}
+
 // refreshCommands refreshes subcommand descriptions for the current language.
 func refreshCommands(root *cobra.Command) {
 	keys := map[string]string{
 		"serve":   "cmd.serve.short",
+		"gateway": "cmd.gateway.short",
+		"docker":  "cmd.docker.short",
 		"tui":     "cmd.tui.short",
 		"setup":   "cmd.setup.short",
 		"status":  "cmd.status.short",
@@ -274,19 +360,48 @@ func refreshCommands(root *cobra.Command) {
 		"lang":    "cmd.lang.short",
 		"version": "cmd.version.short",
 		"upgrade": "cmd.upgrade.short",
-		"toolkit": "Manage AI agent toolkit skills",
+		"update":  "cmd.update.short",
 	}
-	for _, c := range root.Commands() {
-		if k, ok := keys[c.Name()]; ok {
-			c.Short = i18n.T(k)
-		}
+	longKeys := map[string]string{
+		"upgrade": "cmd.update.long",
+		"update":  "cmd.update.long",
+		"tui":     "cmd.tui.long",
 	}
-	root.PersistentFlags().Lookup("lang").Usage = i18n.T("cmd.flag_lang")
-	for _, c := range root.Commands() {
-		if c.Name() == "serve" {
-			if f := c.Flags().Lookup("addr"); f != nil {
-				f.Usage = i18n.T("cmd.serve.addr")
+	var walk func(*cobra.Command)
+	walk = func(c *cobra.Command) {
+		for _, child := range c.Commands() {
+			if key, ok := keys[child.Name()]; ok {
+				child.Short = i18n.T(key)
 			}
+			if key, ok := longKeys[child.Name()]; ok {
+				child.Long = i18n.T(key)
+			}
+			switch child.Name() {
+			case "serve", "gateway":
+				if flag := child.Flags().Lookup("addr"); flag != nil {
+					flag.Usage = i18n.T("cmd.serve.addr")
+				}
+			case "tui":
+				if flag := child.Flags().Lookup("gateway"); flag != nil {
+					flag.Usage = i18n.T("cmd.tui.flag_gateway")
+				}
+			case "docker":
+				usage := map[string]string{
+					"port":    "cmd.docker.port",
+					"image":   "cmd.docker.image",
+					"data":    "cmd.docker.data",
+					"name":    "cmd.docker.name",
+					"dry-run": "cmd.docker.dry_run",
+				}
+				for name, key := range usage {
+					if flag := child.Flags().Lookup(name); flag != nil {
+						flag.Usage = i18n.T(key)
+					}
+				}
+			}
+			walk(child)
 		}
 	}
+	walk(root)
+	root.PersistentFlags().Lookup("lang").Usage = i18n.T("cmd.flag_lang")
 }

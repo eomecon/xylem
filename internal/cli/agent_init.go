@@ -4,10 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/eomecon/xylem/internal/core"
 	"github.com/eomecon/xylem/internal/fsx"
 	"github.com/eomecon/xylem/internal/i18n"
 	"gopkg.in/yaml.v3"
@@ -39,16 +39,13 @@ var (
 // feedback is worse than failing and letting the user rerun.
 const DefaultAgentInitTimeout = 5 * time.Minute
 
-// AgentConfigPath is ~/.xylem/agent.yaml, next to config.json and
-// credentials.json. XYLEM_AGENT_CONFIG overrides it (tests, sandboxes).
+// AgentConfigPath is <client dir>/agent.yaml. XYLEM_AGENT_CONFIG overrides it
+// (tests, sandboxes).
 func AgentConfigPath() string {
 	if v := strings.TrimSpace(os.Getenv("XYLEM_AGENT_CONFIG")); v != "" {
 		return v
 	}
-	if home, err := os.UserHomeDir(); err == nil {
-		return filepath.Join(home, ".xylem", "agent.yaml")
-	}
-	return "agent.yaml"
+	return core.ClientPath("agent.yaml")
 }
 
 // VendorCredentialError says which field tripped the guard and why.
@@ -90,8 +87,15 @@ func SaveAgentConfig(path string, cfg *AgentConfig, force bool) error {
 	return os.Chmod(path, 0o600)
 }
 
-// LoadAgentConfig reads ~/.xylem/agent.yaml.
-func LoadAgentConfig() (*AgentConfig, error) { return LoadAgentConfigFrom(AgentConfigPath()) }
+// LoadAgentConfig reads <client dir>/agent.yaml, falling back to the pre-split
+// location (~/.xylem/agent.yaml) read-only until migrate-data moves it.
+func LoadAgentConfig() (*AgentConfig, error) {
+	data, path, err := core.ReadClientFile("agent.yaml")
+	if err != nil {
+		return nil, err
+	}
+	return parseAgentConfig(path, data)
+}
 
 // LoadAgentConfigFrom parses the config after the vendor-key guard has passed.
 // The guard runs on the raw document, so a key nested under an unknown field is
@@ -101,6 +105,12 @@ func LoadAgentConfigFrom(path string) (*AgentConfig, error) {
 	if err != nil {
 		return nil, err // os.ErrNotExist stays intact for callers
 	}
+	return parseAgentConfig(path, data)
+}
+
+// parseAgentConfig validates raw YAML read from path (the guard runs on the raw
+// document so a vendor key under an unknown field is still caught).
+func parseAgentConfig(path string, data []byte) (*AgentConfig, error) {
 	var raw any
 	if err := yaml.Unmarshal(data, &raw); err != nil {
 		return nil, fmt.Errorf(i18n.T("agent.parse_failed"), path, err)

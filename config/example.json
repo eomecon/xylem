@@ -25,15 +25,5 @@
       "chat": { "quality_band": 0.55, "cost_weight": 0.75, "latency_weight": 0.25 }
     }
   },
-  "cache": { "mode": "auto", "ttl": "5m" },
-  "trajectory": { "enable": true, "retention_days": 14 },
-  "knowledge": { "enabled": true, "min_confidence": 0.5, "max_injects": 3, "cross_repo": false },
-  "storage": {
-    "surrealdb": {
-      "enable": true,
-      "endpoint": "ws://127.0.0.1:20202",
-      "namespace": "xylem",
-      "database": "gateway"
-    }
-  }
+  "cache": { "mode": "auto", "ttl": "5m" }
 }

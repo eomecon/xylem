@@ -30,7 +30,7 @@ gateway 已经把这件事吃掉了：一次配置，所有 agent 走同一个�
 
 具体形态：
 
-```
+```bash
 xylem agent init          # 生成 ~/.xylem/agent.yaml（只含 gateway 地址 + 令牌，无厂商密钥）
 xylem agent run "<任务>"   # 在该目录建会话，跑任务，产出改动 + 报告
 xylem agent resume        # 从上次会话续跑

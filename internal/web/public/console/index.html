@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Xylem Gateway — 控制台</title>
 <link rel="icon" type="image/svg+xml" href="/ui/favicon.svg">
+<link rel="stylesheet" href="/ui/tokens.css">
 <link rel="stylesheet" href="/ui/console/style.css">
 <script>try{var t=localStorage.getItem('xylem.theme');if(!t){t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}document.documentElement.setAttribute('data-theme',t);}catch(e){document.documentElement.setAttribute('data-theme','dark');}
 try{var sb=localStorage.getItem('xylem.sidebar');document.documentElement.setAttribute('data-sidebar',sb==='expanded'?'expanded':'collapsed');}catch(e){document.documentElement.setAttribute('data-sidebar','collapsed');}</script>
@@ -58,12 +59,8 @@ try{var sb=localStorage.getItem('xylem.sidebar');document.documentElement.setAtt
   <main class="main-content">
     <!-- ============ 配置：厂商与模型 ============ -->
     <div id="viewProviders" class="view">
-      <div class="page-head">
-        <h1>厂商与模型</h1>
-        <p class="crumb">管理已接入的 AI 厂商与模型，调整路由顺序</p>
-      </div>
       <div class="section-head">
-        <div class="card-title">已接入厂商</div>
+        <h1 class="card-title">已接入厂商</h1>
         <div class="section-head__actions">
           <span class="count-badge" id="providerCount">0</span>
           <button id="btnAddProvider" class="btn btn--primary" type="button">
@@ -79,91 +76,64 @@ try{var sb=localStorage.getItem('xylem.sidebar');document.documentElement.setAtt
 
     <!-- ============ 数据：请求统计 ============ -->
     <div id="viewStats" class="view">
-      <div class="page-head">
-        <h1>请求统计</h1>
-        <p class="crumb">每次请求是否到达、命中哪个模型、耗时多少</p>
-      </div>
-      <div class="section-head">
-        <h2 class="card-title">概览</h2>
-        <div class="section-head__actions">
-          <span class="muted stat-updated" id="statsUpdated"></span>
-          <button class="btn btn--secondary btn--sm" id="btnRefreshStats" type="button">刷新</button>
-        </div>
-      </div>
-      <div class="dash">
-        <div class="stat-grid" id="statGrid"></div>
-        <div class="stats-columns">
-          <div class="stats-main">
-            <div class="card">
-              <h3 class="card-title">按客户端分布</h3>
-              <div class="chip-row" id="statClients"><span class="muted">暂无请求</span></div>
-            </div>
-            <div class="card">
-              <h3 class="card-title">按意图分布</h3>
-              <div id="statIntents" class="table-scroll"><span class="muted">暂无请求</span></div>
-            </div>
-            <div class="card">
-              <h3 class="card-title">按模型分布</h3>
-              <div class="chip-row" id="statModels"><span class="muted">暂无请求</span></div>
-            </div>
-            <div class="card">
-              <h3 class="card-title">模型健康度</h3>
-              <div id="statHealth" class="table-scroll"><span class="muted">暂无数据</span></div>
-            </div>
+      <div class="stats-page">
+        <div class="stats-top">
+          <div class="stats-toolbar">
+            <span class="muted stat-updated" id="statsUpdated"></span>
+            <button class="btn btn--primary" id="btnRefreshStats" type="button">刷新</button>
           </div>
-          <div class="stats-side">
-            <div class="card">
-              <h3 class="card-title">最近请求</h3>
-              <div id="statRecent" class="table-scroll"><div class="loading">加载中…</div></div>
-            </div>
-          </div>
+          <div class="stat-grid" id="statGrid"></div>
         </div>
-        <div class="stats-wide">
+        <section class="stats-block">
+          <h2 class="card-title">最近请求</h2>
+          <div id="statRecent" class="table-scroll"><div class="loading">加载中…</div></div>
+        </section>
+        <section class="stats-block">
+          <h2 class="card-title">模型健康度</h2>
+          <div id="statHealth" class="table-scroll"><span class="muted">暂无数据</span></div>
+        </section>
+        <div class="stats-dist">
+          <section class="stats-block">
+            <h2 class="card-title">按客户端分布</h2>
+            <div class="chip-row" id="statClients"><span class="muted">暂无请求</span></div>
+          </section>
+          <section class="stats-block">
+            <h2 class="card-title">按意图分布</h2>
+            <div id="statIntents" class="table-scroll"><span class="muted">暂无请求</span></div>
+          </section>
+          <section class="stats-block">
+            <h2 class="card-title">按模型分布</h2>
+            <div class="chip-row" id="statModels"><span class="muted">暂无请求</span></div>
+          </section>
+        </div>
+        <section class="stats-block" id="statsFallback" hidden>
           <div class="stat-grid" id="fallbackGrid"></div>
-          <div class="card">
-            <h3 class="card-title">改道明细</h3>
-            <div id="statFallback" class="table-scroll"></div>
-          </div>
-        </div>
+          <h2 class="card-title">改道明细</h2>
+          <div id="statFallback" class="table-scroll"></div>
+        </section>
       </div>
+    </div>
+
     <!-- ============ 配置：设置 ============ -->
     <div id="viewSettings" class="view">
-      <div class="page-head">
-        <h1>设置</h1>
-        <p class="crumb">平台鉴权密钥、工具包</p>
-      </div>
-
-      <div class="dash">
-        <div class="card">
+      <div class="settings-page">
+        <section class="settings-group">
           <h3 class="card-title">平台密钥</h3>
           <p class="card-desc">设置后，客户端请求网关时必须携带这个 key。网关再用各厂商已保存的 key 转发上游，客户端接触不到上游 key。留空表示不鉴权。</p>
-          <div class="key-input" style="max-width:440px;">
-            <label class="field-label-visible" for="platformKey">输入新密钥</label>
-            <input id="platformKey" type="password" placeholder="输入新密钥…" autocomplete="off">
-            <button class="btn btn--ghost btn--sm" id="btnTogglePlatformKey" type="button">显示</button>
+          <div class="field settings-key-field">
+            <label for="platformKey">输入新密钥</label>
+            <div class="key-input">
+              <input id="platformKey" type="password" placeholder="输入新密钥…" autocomplete="off">
+              <button class="btn btn--ghost btn--sm" id="btnTogglePlatformKey" type="button">显示</button>
+            </div>
           </div>
-          <div class="form-actions" style="margin-top:12px;">
+          <div class="form-actions">
             <button class="btn btn--primary" id="btnSavePlatformKey" type="button">保存密钥</button>
             <button class="btn btn--secondary" id="btnGenPlatformKey" type="button">生成随机密钥</button>
             <button class="btn btn--danger" id="btnClearPlatformKey" type="button">清除</button>
-            <span id="platformKeyHint" class="muted form-hint"></span>
           </div>
-        </div>
-
-        <div class="card">
-          <div class="section-head">
-            <h3 class="card-title">工具包</h3>
-            <div class="section-head__actions">
-              <span class="count-badge" id="skillCount">0</span>
-              <button id="btnSyncToolkit" class="btn btn--secondary btn--sm" type="button">从 GitHub 同步</button>
-              <input type="file" id="fileImport" accept=".json,.md" hidden>
-              <button id="btnChooseFile" class="btn btn--secondary btn--sm" type="button">离线导入</button>
-            </div>
-          </div>
-        <p class="card-desc">当前工具包源目录：<span class="mono" id="toolkitPath">未配置</span></p>
-        <span id="importStatus" class="muted form-hint" role="status"></span>
-          <div id="skillList"><div class="loading">加载中…</div></div>
-        </div>
+          <p id="platformKeyHint" class="muted form-hint"></p>
+        </section>
       </div>
     </div>
   </main>

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -132,9 +131,8 @@ type RoutingConfig struct {
 	// Fallback bounds how often one request may move to another upstream after a retryable
 	// failure. Omitted = 2 (see defaultMaxReroutes).
 	Fallback *FallbackConfig `json:"fallback,omitempty"`
-	// RouterModel is reserved for a future model-based router. /api/route is
-	// deterministic today (see internal/httpapi/toolkit_rank.go) and reads neither
-	// this field nor RouterProvider, so setting them changes nothing yet.
+	// RouterModel is reserved for a future model-based router. Nothing in the
+	// gateway reads this field or RouterProvider, so setting them changes nothing.
 	RouterModel string `json:"router_model,omitempty"`
 	// RouterProvider is the provider that would serve RouterModel. See RouterModel.
 	RouterProvider string `json:"router_provider,omitempty"`
@@ -167,11 +165,7 @@ type ModelRegistry struct {
 	Providers   map[string]*ProviderConfig
 	Clients     map[string]ProviderClient
 	Routing     RoutingConfig
-	Storage     StorageConfig    // storage.surrealdb 段；凭据不在其中，只从环境变量读
-	Cache       CacheConfig      // cache 段：上游前缀缓存的处理方式（见 docs/design/prompt-caching.md）
-	Trajectory  TrajectoryConfig // trajectory 段：执行轨迹沉淀，默认开启（显式 false 关闭）
-	Knowledge   KnowledgeConfig  // knowledge 段：历史修复查询与主动注入
-	remote      ConfigStore      // nil = file-only；DB 可用时 config 以它为准
+	Cache       CacheConfig // cache 段：上游前缀缓存的处理方式（见 docs/design/prompt-caching.md）
 	configPath  string
 
 	// providerOrder is the priority order (and failover order) of providers, mirrored from the
@@ -268,10 +262,7 @@ func LoadRegistry(path string) (*ModelRegistry, error) {
 		Providers:      make(map[string]*ProviderConfig, len(cfg.Providers)),
 		Clients:        make(map[string]ProviderClient),
 		Routing:        cfg.Routing,
-		Storage:        cfg.Storage,
 		Cache:          cfg.Cache,
-		Trajectory:     cfg.Trajectory,
-		Knowledge:      cfg.Knowledge,
 		configPath:     path,
 		providerOrder:  mergeProviderOrder(cfg.Providers, legacy.Routing.PreferenceOrder),
 		rr:             map[string]*uint64{},
@@ -289,34 +280,17 @@ func LoadRegistry(path string) (*ModelRegistry, error) {
 	return reg, nil
 }
 
-// ConfigDir returns the directory holding runtime state (config.json,
-// stats.jsonl, cooldown.json, credentials). Mode 0700.
-//
-// Resolution order matters for containers: su-exec / setuid drops into a uid
-// that has no passwd entry, which makes HOME "/" and would send config writes
-// to the filesystem root (that is how a copy once landed in the repo's cwd).
-// An explicit XYLEM_CONFIG_DIR wins, so the compose stack pins the mount path
-// and never depends on HOME semantics. XYLEM_HOME is the user's explicit data
-// directory (e.g. ~/.xylem-verify for isolation), so it beats UserHomeDir().
-func ConfigDir() string {
-	if d := strings.TrimSpace(os.Getenv("XYLEM_CONFIG_DIR")); d != "" {
-		return d
-	}
-	if d := strings.TrimSpace(os.Getenv("XYLEM_HOME")); d != "" {
-		return d
-	}
-	if home, err := os.UserHomeDir(); err == nil && home != "" && home != "/" {
-		return filepath.Join(home, ".xylem")
-	}
-	return ".xylem"
-}
+// Registry and stats files are server state: they live in ServerDir(), which
+// comes from the deployment manifest (XYLEM_HOME). Client files (credentials,
+// tui-gateway, agent.yaml, models.json) live in ClientDir() instead — see
+// roots.go for the split and the legacy fallback.
 
-// DefaultRegistryPath precedence: AI_GATEWAY_CONFIG > ~/.xylem/config.json.
+// DefaultRegistryPath precedence: AI_GATEWAY_CONFIG > <ServerDir>/config.json.
 func DefaultRegistryPath() string {
 	if p := os.Getenv("AI_GATEWAY_CONFIG"); p != "" {
 		return p
 	}
-	return filepath.Join(ConfigDir(), "config.json")
+	return filepath.Join(ServerDir(), "config.json")
 }
 
 // StatsPath returns the JSONL file used for persisted request statistics.
@@ -324,12 +298,12 @@ func StatsPath() string {
 	if p := os.Getenv("XYLEM_STATS"); p != "" {
 		return p
 	}
-	return filepath.Join(ConfigDir(), "stats.jsonl")
+	return filepath.Join(ServerDir(), "stats.jsonl")
 }
 
-// MigrateLegacyConfig brings older config layouts to ~/.xylem/config.json.
+// MigrateLegacyConfig brings older config layouts to <ServerDir>/config.json.
 // Candidates, in order:
-//  1. ~/.xylem/config.jsonl (short-lived JSONL experiment) - converted back to JSON
+//  1. <ServerDir>/config.jsonl (short-lived JSONL experiment) - converted back to JSON
 //  2. repo-root config.json (legacy location) - copied as-is
 //
 // Only applies to the default path and only when the target is absent; returns
@@ -339,7 +313,7 @@ func MigrateLegacyConfig() string {
 	if _, err := os.Stat(dst); err == nil {
 		return ""
 	}
-	if data, err := os.ReadFile(filepath.Join(ConfigDir(), "config.jsonl")); err == nil {
+	if data, err := os.ReadFile(filepath.Join(ServerDir(), "config.jsonl")); err == nil {
 		cf, perr := parseConfigJSONL(data)
 		if perr == nil {
 			if out, merr := marshalConfig(cf); merr == nil {

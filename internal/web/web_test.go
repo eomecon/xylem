@@ -53,7 +53,7 @@ func TestServeUIConsole(t *testing.T) {
 
 // TestServeUIAssets proves the static assets next to the index are reachable.
 func TestServeUIAssets(t *testing.T) {
-	for _, path := range []string{"/ui/favicon.svg", "/ui/icon-512.png", "/ui/console/style.css", "/ui/console/app.js"} {
+	for _, path := range []string{"/ui/favicon.svg", "/ui/icon-512.png", "/ui/tokens.css", "/ui/console/style.css", "/ui/console/app.js"} {
 		r := httptest.NewRequest("GET", path, nil)
 		w := httptest.NewRecorder()
 		ServeUI(w, r)
@@ -62,6 +62,23 @@ func TestServeUIAssets(t *testing.T) {
 		}
 		if w.Body.Len() == 0 {
 			t.Fatalf("%s: empty body", path)
+		}
+	}
+}
+
+// TestPagesLoadSharedTokens proves both pages pull in the shared token stylesheet.
+// Each page used to carry its own copy of the palette and spacing, and the copies
+// had already drifted (the console's muted grey was darker than the landing page's).
+func TestPagesLoadSharedTokens(t *testing.T) {
+	for _, path := range []string{"/ui/", "/ui/console/"} {
+		r := httptest.NewRequest("GET", path, nil)
+		w := httptest.NewRecorder()
+		ServeUI(w, r)
+		if w.Code != 200 {
+			t.Fatalf("%s: want 200, got %d", path, w.Code)
+		}
+		if !strings.Contains(w.Body.String(), `href="/ui/tokens.css"`) {
+			t.Fatalf("%s does not load /ui/tokens.css", path)
 		}
 	}
 }

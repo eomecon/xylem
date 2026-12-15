@@ -160,4 +160,4 @@ The generated file is `app/routes_gen.go`; it only registers routes and calls ha
   `core.ErrStatus` decides the status code
 - Before committing, confirm the tests haven't dirtied `config.json` and that no key has entered the repository
 
-For the fuller conventions, see [`AGENTS.md`](../../AGENTS.md).
+For the fuller conventions, see [`AGENTS.md`](../../../AGENTS.md).

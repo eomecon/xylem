@@ -12,7 +12,7 @@ Xylem's design goals:
 
 ## Data flow
 
-```
+```text
                     ┌─────────────────────────────┐
   Claude Code ──────▶  /v1/messages    (Anthropic) │
   Codex CLI   ──────▶  /v1/responses   (Responses) │──▶ router ──▶ provider A
@@ -44,12 +44,12 @@ Dependencies point one way: `app → internal/cli`, `httpapi → protocol / core
 
 ## Directory conventions
 
-```
+```text
 app/                  entry package: main / commands.go / serve.go (the route table is generated into routes_gen.go — do not edit by hand)
 routes/routes.json    the single route manifest
 tools/genroutes/      route generator (Go standard library, --check for CI)
 internal/             implementations for each layer (standard Go)
-public/               console sources → embedded into internal/web
+internal/web/public/  console sources → embedded into the binary
 ```
 
 Routing uses the standard library `http.ServeMux` (the `METHOD /path/{param}` pattern from Go 1.22); path parameters are read with `r.PathValue`, so no third-party web framework is needed.

@@ -202,15 +202,8 @@ func HandleChat(req *ChatRequest) (*ChatResponse, error) {
 		RecordRequest(req, synth, nil, time.Since(start))
 		return synth, nil
 	}
-	tr := beginTrajectory(req)
-	// Knowledge injection runs before the upstream call: when the last tool
-	// result came back as an error, the historical repairs are already in the
-	// conversation the model sees. It is a no-op whenever knowledge.enabled is
-	// off or nothing matched, so the pre-injection behaviour is unchanged.
-	injectKnowledge(req)
 	resp, err := HandleChatInner(req)
 	RecordRequest(req, resp, err, time.Since(start))
-	tr.record(req, resp, err)
 	return resp, err
 }
 

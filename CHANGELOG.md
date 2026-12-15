@@ -10,6 +10,55 @@
 值得单独成版的改动才发版本（依赖升级、CI、文档、代码整理这类攒进下一个版本）。
 详见 [`docs/dev/release.md`](docs/dev/release.md)。
 
+## [未发布]
+
+### 新增
+- **部署只有一条路径 `make deploy`**：读 `deploy/env/<env>.env` → 构建 → 打 `<version>` 与 `stable` 两个 tag → `compose up -d` → 等 `/health` → 核三条铁律 → 成功把本次镜像写进 `<XYLEM_HOME>/.last-good`，任一步失败自动用 `.last-good` 回滚并说明原因。`FRESH=1` 供首次安装跳过回滚，`SKIP_BUILD=1` 供排障，路径与校验都不变。`make stable-docker` / `make dev-docker` 保留为旧名字，内部走同一条路径。
+- **一份清单 `deploy/env/prod.env` 与 `deploy/env/dev.env`**：写死 `HOST_UID`、`HOST_GID`、`XYLEM_PORT`、`XYLEM_HOME`、`XYLEM_IMAGE`、`COMPOSE_PROJECT_NAME`（prod 1001/1001/10178/`/data/xylem/prod`/`xylem-gateway:stable`/`xylem-gateway`，dev 1001/1001/10179/`/data/xylem/dev`/`xylem-gateway:dev`/`xylem-verify`）。compose 与 Makefile 都从这里取，缺一项就失败。新增 `make bootstrap-dirs` 一次性建目录并设属主。
+- **启动即校验三条铁律**：容器 entrypoint 校验挂载目录属主等于 `HOST_UID`、容器内 `xylem version` 等于构建时写入的版本，不满足就打印两者的 uid/版本并退出；`make deploy` 另外校验端口占用者的 compose project 属于本环境，以及容器内版本 == 版本 tag == `xylem.version` label、`xylem.git-sha` label == 构建时的 HEAD。
+- **客户端与服务端分成两个数据根**：`ClientDir()` 默认 `~/.xylem/tui`（`XYLEM_CLIENT_DIR` 覆盖，旧的 `XYLEM_CONFIG_DIR` 只作用于它），放 `credentials.json`、`tui-gateway`、`agent.yaml`、`models.json`；`ServerDir()` 取部署清单的 `XYLEM_HOME`（`XYLEM_SERVER_DIR` 可覆盖），放 `config.json`、`stats.jsonl`、`cooldown.json`、`auth_tokens.json`。客户端目录不可写不影响服务端；服务端目录不可写时只读命令照常能跑。
+- **`xylem migrate-data [--apply]`**：默认 dry-run，打印 源 → 目标 → 动作 对照表；`--apply` 才动磁盘。同名文件不覆盖，`trajectory.jsonl`、`config.json.bak-*` 等遗留文件只列出。幂等，可重复跑。
+- **旧布局仍可读**：新位置没有时回退读 `~/.xylem` 根下的旧文件（只读），写入只写新位置；启动时打一行提示运行 `xylem migrate-data`。
+
+### 变更
+- **正式数据不再挂在别人 home 下**：prod 用 `/data/xylem/prod`，dev 用 `/data/xylem/dev`；`make dev` / `make tui` / `make status` / `make stable` 都跟着改，端口仍在 10179 / 10178。
+- **`xylem gateway` / `xylem docker` 标为开发机自用**：`--help`、`cmd.long` 与 `docs/guide/cli.md` 写明正式部署用 `make deploy`；两个命令本身仍按宿主 uid 与 `XYLEM_HOME`/`XYLEM_PORT` 工作。
+- **镜像版本号写对**：Dockerfile 的 `-ldflags` 指向 `internal/version.Version`（原来指向不存在的符号），容器内 `xylem version` 与 tag 版本一致。
+- **容器显式两个根**：`XYLEM_HOME`（服务端根）与 `XYLEM_CLIENT_DIR` 都写进 compose 和 `xylem docker`，客户端根不再落在挂载目录里。
+- **`make deploy` 自证**：结束打印 env 文件、镜像 tag、git sha、数据目录与属主；部署只认发布镜像与清单，工作目录里的 compose/代码版本不参与。
+
+### 移除
+- **裸 `docker compose up` 退役**：compose 里不再有 `${HOST_UID:-1000}`、`${XYLEM_HOME:-${HOME}/.xylem}` 这类回退默认值，缺 env 文件就直接报错。`.env.example`、`docker-compose.verify.yml` 删除。
+- **`chown … || true` 退役**：属主不对时容器不再改属主也不再继续启动，直接退出。
+- **SurrealDB 残留清干净**：`XYLEM_SURREAL_*` 说明、`xylem-gateway-surrealdb-1` 这个受保护容器名，以及依赖 SurrealDB 的已退役设计稿 `docs/design/superagent-kb.md` 都删掉。统计投影 2.10.1 已退役；要重新启用必须单独起库并显式配置，没有默认 endpoint。
+
+### 修复
+- **客户端目录写不进去时，`xylem tui` 不再退出**：把网关地址记到客户端目录的 `tui-gateway` 失败（目录属于别的用户、只读挂载、容器里）原来会让命令直接报 `permission denied` 退出，`--gateway` 和在地址框里手输地址两条路都一样。现在只打一行警告，本次照样用这个地址；空地址、非 http/https 的地址仍然拒绝、不写文件。
+
+## [2.10.2] - 2026-12-15
+
+### 新增
+- **命令行可以在后台启动网关**：`xylem gateway [--addr :10178]` 启动和 `xylem serve` 相同的网关，放到后台后打印监听地址、子进程 pid 和日志路径并返回。这次拉起的进程记在配置目录的 `gateway-run.json`，日志追加到 `gateway.log`（权限 0600）。端口已被占用就报错退出，不向别的进程发信号。`xylem serve` 仍在前台跑，不写这份状态。
+- **`xylem docker` 用本地镜像启动**：`xylem docker` 与 `xylem gateway docker` 执行 `docker run -d` 后返回。容器名 `xylem-gateway`，带标签 `xylem.gateway=1`。端口被占用或同名容器已在就退出，不停止、不删除已有容器。`xylem-gateway-gateway-1`、`xylem-gateway-surrealdb-1`、`xylem-kq-db` 这三个名字会被拒绝。
+- **`xylem update` 可以指定版本，并重启已记录的网关**：`update` 和 `upgrade` 相同。不带参数时，有更新才下载替换，并重启状态里仍在运行的那一个网关；已经是最新则不下载、不重启。`xylem update gateway` 把二进制升到最新（已是最新就不再下载），然后仍重启那个网关。版本只接受 `2.10.2` 或 `v2.10.2` 这种三段形式，可以和 `gateway` 换顺序；比当前旧就拒绝，不下载、不重启。没有状态、对不上或没在跑时只处理二进制，不把网关拉起来，也不动别的容器。本机重启只结束这次对得上的进程；容器只重建带 `xylem.gateway=1` 的那个。Windows 读不到进程命令行，不按 pid 结束进程。
+- **TUI 记住网关地址，地址框可以粘贴**：`xylem tui --gateway` 指定一次，就把合法的 http/https 地址规范化后写到配置目录的 `tui-gateway`（权限 0600），不进 `config.json` 或 `credentials.json`。启动时打印正在使用的地址。下次省略 `--gateway` 就读这个文件，再指定就覆盖。地址框接受粘贴，换行和控制字符去掉后显示出来，按回车才连接；回车确认的新合法地址同样记住。空着回车仍连当前默认地址，不把默认写进记录。没指定过仍用 `XYLEM_GATEWAY_URL` 或 `http://127.0.0.1:10178`，也不写入。空地址或不是 http/https 的地址拒绝写入，TUI 不打开。连接失败不抹掉上一次合法地址。环境变量不改已记住的地址。`login`、`setup`、`status` 不使用这份记录。
+
+### 变更
+- **安装脚本的 `gateway` 改为后台返回，并接受 `update`**（`scripts/install.sh`、`scripts/install.ps1`）：`gateway` 安装后执行 `xylem gateway`，命令返回，不再占住终端。`docker` 改为执行 `xylem docker`。新增位置词 `update`，可以和版本号、`gateway` 组合；装好对应版本的 CLI 之后执行 `xylem update gateway`，指定了版本就把版本传进去。`update` 不能和 `docker` 一起用。不带 `gateway`、`docker`、`update` 时仍只安装 CLI。`XYLEM_INSTALL_DRY_RUN=1` 仍在下载和 docker 之前退出。
+
+### 修复
+- **发到 Gitee 时能建出发行版**：`scripts/upload-release.sh` 创建 Gitee release 时带上 `target_commitish`。发行说明按 CHANGELOG 里的 `## [版本]` 提取。镜像流程先把代码和 tag 同步过去，再上传制品。
+
+## [2.10.1] - 2026-12-15
+
+### 新增
+- **安装脚本可以直接拉起网关**（`scripts/install.sh`、`scripts/install.ps1`）：位置词 `gateway` 和 `docker` 可以和 `--repo`、版本号 `vX.Y.Z` 任意顺序组合。两个都不写时仍只安装 CLI，并打印 `xylem serve` / `tui` / `status`。`gateway` 安装后在前台执行 `xylem serve`（宿主端口 `XYLEM_PORT`，默认 10178；数据目录 `XYLEM_HOME`，默认 `~/.xylem`）。`docker` 或 `gateway docker` 同样先安装宿主机 CLI，再下载对应架构的 Linux 发布包，用只复制该二进制的 Alpine 镜像在本机 `docker build` 后 `docker run -d`（容器内 10178，数据目录挂到 `/home/xylem/.xylem`，`HOME` 与 `XYLEM_CONFIG_DIR` 指到那里；Linux / macOS 以宿主 uid:gid 运行）。默认本地标签 `xylem-gateway:stable`（`XYLEM_IMAGE` 可改），不克隆仓库、不编译、不推送镜像。端口被占用时说明端口并退出，不停止、不删除已有容器。Windows 拿不到 uid/gid 时会直接说明，不以伪造的 uid 运行。`XYLEM_INSTALL_DRY_RUN=1` 解析完参数就退出。
+
+### 移除
+- **去掉执行轨迹和知识库**：不再写入 `trajectory.jsonl`，不再回填 `step_event`，启动时也不再按 `retention_days` 修剪。`POST /api/knowledge/query` 以及请求发出前把历史修法注入对话的逻辑一并去掉。旧配置里的 `trajectory` 和 `knowledge` 段在读取时忽略，下次保存时丢掉，不会因此启动失败。
+- **去掉 SurrealDB**：配置、请求账本和熔断冷却都以本地文件为唯一存储（`config.json`、`stats.jsonl`、cooldown）。旧配置里的 `storage.surrealdb` 段在读取时忽略，下次保存时丢掉，不会因此启动失败。设备登录令牌改写到配置目录的 `auth_tokens.json`（权限 0600），重启后控制台仍能列出并撤销。
+- **去掉工具包**：`/api/toolkit`、`/api/toolkit/upload`、`/api/toolkit/sync`、`/api/toolkit/{name}`、`/api/route` 和 CLI `xylem toolkit` 不再提供。控制台设置页不再显示工具包区块。
+
 ## [2.10.0] - 2026-12-13
 
 ### 新增

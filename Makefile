@@ -15,8 +15,8 @@ LDFLAGS := -X $(LDVERSION)=$(VERSION)
 
 .DEFAULT_GOAL := build
 .PHONY: help build dev stable tui status gen fmt vet test vuln e2e check readme \
-        snapshot clean install-deps \
-        stable-docker stable-docker-down stable-logs stable-shell stable-restart mirror-trigger \
+        snapshot clean install-deps bootstrap-dirs \
+        deploy stable-docker stable-docker-down stable-logs stable-shell stable-restart mirror-trigger \
         dev-docker dev-docker-down dev-logs dev-shell
 
 ## help: list targets
@@ -31,17 +31,31 @@ build:
 	go build -ldflags "$(LDFLAGS)" -o $(BIN) ./app
 	@./$(BIN) version
 
-## dev: local binary, verify data (~/.xylem-verify), :10179, hot-reload on *.go (Ctrl-C to stop)
+## dev: local binary, dev data (deploy/env/dev.env), hot-reload on *.go (Ctrl-C to stop)
 # 最轻的验证入口：不碰 docker，编译后本地跑，改 *.go 自动重建重启。
-# 数据目录用 ~/.xylem-verify，和正式 ~/.xylem 隔离；端口 10179，和正式 10178 错开。
-DEV_PORT  ?= 10179
-DEV_HOME  ?= $(HOME)/.xylem-verify
-STABLE_PORT ?= 10178
-STABLE_HOME ?= $(HOME)/.xylem
+# 端口与数据目录都从 deploy/env/dev.env 读，不在 Makefile 里另写默认值。
+envval = $(shell sed -n 's/^$1=//p' $(2) | head -n1)
+DEV_ENV  := deploy/env/dev.env
+PROD_ENV := deploy/env/prod.env
+DEV_PORT ?= $(call envval,XYLEM_PORT,$(DEV_ENV))
+DEV_HOME ?= $(call envval,XYLEM_HOME,$(DEV_ENV))
+STABLE_PORT ?= $(call envval,XYLEM_PORT,$(PROD_ENV))
+STABLE_HOME ?= $(call envval,XYLEM_HOME,$(PROD_ENV))
+
+## bootstrap-dirs: create /data/xylem/{prod,dev} owned by the manifest uid (needs sudo, once)
+bootstrap-dirs:
+	@uid=$$(sed -n 's/^HOST_UID=//p' $(PROD_ENV) | head -n1); \
+	 gid=$$(sed -n 's/^HOST_GID=//p' $(PROD_ENV) | head -n1); \
+	 for d in $(STABLE_HOME) $(DEV_HOME); do \
+	   if [ -d "$$d" ]; then echo "ok  $$d (owner $$(stat -c '%u' $$d))"; \
+	   else sudo install -d -o $$uid -g $$gid "$$d" && echo "created $$d (owner $$uid)"; fi; \
+	 done
 
 dev:
 	@echo "dev: http://localhost:$(DEV_PORT)  data=$(DEV_HOME)  (watching *.go — Ctrl-C to stop)"
-	@mkdir -p $(DEV_HOME)
+	@mkdir -p $(DEV_HOME) 2>/dev/null || { \
+	  echo "!! $(DEV_HOME) is missing and cannot be created as $$(id -un)."; \
+	  echo "   run once: make bootstrap-dirs"; exit 1; }
 	@snap() { find . -name '*.go' -not -path './.git/*' -print0 | xargs -0 -r stat -c '%Y %s %n' | sort; }; \
 	run() { XYLEM_HOME=$(DEV_HOME) ./$(BIN) serve --addr :$(DEV_PORT) & echo $$! > .dev.pid; }; \
 	last=$$(snap); $(MAKE) --no-print-directory build || exit 1; run; \
@@ -54,21 +68,25 @@ dev:
 	  fi; \
 	done
 
-## stable: local binary, real data (~/.xylem), :10178 (stop the prod container first)
+## stable: local binary, prod data (/data/xylem/prod), :10178 (stop the prod container first)
 # 不想用容器时，本地跑正式数据。10178 被正式容器占着，所以先 make stable-docker-down。
 stable: build
 	@if ss -ltn 2>/dev/null | grep -q ':$(STABLE_PORT) '; then \
 	  echo "!! :$(STABLE_PORT) is in use (the prod container?). run 'make stable-docker-down' first, or use 'make dev'."; exit 1; fi
-	@mkdir -p $(STABLE_HOME)
+	@mkdir -p $(STABLE_HOME) 2>/dev/null || { \
+	  echo "!! $(STABLE_HOME) is missing and cannot be created as $$(id -un)."; \
+	  echo "   run once: make bootstrap-dirs"; exit 1; }
 	XYLEM_HOME=$(STABLE_HOME) ./$(BIN) serve --addr :$(STABLE_PORT)
 
-## tui: build and open the agent → model → config TUI
+## tui: build and open the agent → model → config TUI (dev data dir)
 tui: build
-	./$(BIN) tui
+	@mkdir -p $(DEV_HOME) 2>/dev/null || true
+	XYLEM_HOME=$(DEV_HOME) ./$(BIN) tui
 
-## status: build and print gateway status, models, agent config
+## status: build and print gateway status, models, agent config (dev data dir)
 status: build
-	./$(BIN) status
+	@mkdir -p $(DEV_HOME) 2>/dev/null || true
+	XYLEM_HOME=$(DEV_HOME) ./$(BIN) status
 
 ## gen: regenerate app/routes_gen.go from routes/routes.json
 gen:
@@ -149,80 +167,56 @@ clean:
 install-deps:
 	@go version
 
-# 正式栈 (PRODUCTION)：image=xylem-gateway:stable，:10178 / surreal 20202
-# 正式环境只认镜像、不 build 源码；这里 build 一份 stable 镜像再起。
-# 项目名固定 xylem-gateway（与主工作区起的正式容器同一个），从 worktree 跑也不会起成新栈。
-# 透传宿主 uid/gid：容器先把 ~/.xylem 属主归位，再降权到同一 uid 运行
-export HOST_UID ?= $(shell id -u)
-export HOST_GID ?= $(shell id -g)
-PROD_PROJECT := xylem-gateway
-COMPOSE := docker compose -p $(PROD_PROJECT) -f docker-compose.yml
-COMPOSE_BUILD := docker compose -p $(PROD_PROJECT) -f docker-compose.yml -f docker-compose.build.yml
+# ── 部署（唯一入口）───────────────────────────────────────────────────
+# 默认值全部来自 deploy/env/<env>.env；compose 缺变量就拒绝渲染。
+# 流程见 scripts/deploy.sh：build → tag → up → /health → 三条铁律
+# → 成功记 <XYLEM_HOME>/.last-good，失败自动回滚到它。
+# 细节与退役表：docs/dev/deploy.md。
+ENV_FILE   ?= deploy/env/prod.env
+FRESH      ?= 0
+SKIP_BUILD ?= 0
+COMPOSE_PROD := docker compose --env-file deploy/env/prod.env -f docker-compose.yml
+COMPOSE_DEV  := docker compose --env-file deploy/env/dev.env -f docker-compose.yml
 
-# 镜像 tag 固定，不跟 git tag（避免 build 与 run 用不同 tag 时 compose 去 registry 拉）：
-IMAGE_STABLE := xylem-gateway:stable
-IMAGE_DEV    := xylem-gateway:dev
+## deploy: build + deploy prod from deploy/env/prod.env (FRESH=1 skips rollback)
+deploy:
+	@ENV_FILE=$(ENV_FILE) FRESH=$(FRESH) SKIP_BUILD=$(SKIP_BUILD) ./scripts/deploy.sh
 
-## stable-docker: build image + start PRODUCTION stack (image xylem-gateway:stable, :10178/20202)
-stable-docker: .env
-	@mkdir -p $(HOME)/.xylem
-	@if [ ! -f $(HOME)/.xylem/config.json ]; then \
-	  echo "Creating $(HOME)/.xylem/config.json with sample config..."; \
-	  echo '{"storage":{"surrealdb":{"enable":true,"endpoint":"ws://surrealdb:20202","namespace":"xylem","database":"gateway"}}}' > $(HOME)/.xylem/config.json; \
-	fi
-	XYLEM_IMAGE=$(IMAGE_STABLE) XYLEM_PORT=10178 XYLEM_SURREAL_PORT=20202 $(COMPOSE_BUILD) build
-	XYLEM_IMAGE=$(IMAGE_STABLE) XYLEM_PORT=10178 XYLEM_SURREAL_PORT=20202 $(COMPOSE_BUILD) up -d
-	@echo ""
-	@echo "PROD gateway   http://localhost:10178   (image $(IMAGE_STABLE))"
-	@echo "PROD SurrealDB ws://localhost:20202"
-	@echo "logs: make stable-logs   down: make stable-docker-down"
+## stable-docker: retired name — same path as make deploy (deploy/env/prod.env)
+stable-docker:
+	@ENV_FILE=deploy/env/prod.env FRESH=$(FRESH) ./scripts/deploy.sh
 
-## stable-docker-down: stop the production stack (volumes kept)
+## stable-docker-down: stop the prod stack (volumes kept)
 stable-docker-down:
-	XYLEM_IMAGE=$(IMAGE_STABLE) $(COMPOSE) down
+	$(COMPOSE_PROD) down
 
 ## stable-logs: follow the production gateway logs
 stable-logs:
-	$(COMPOSE) logs -f gateway
+	$(COMPOSE_PROD) logs -f gateway
 
 ## stable-shell: exec into the production gateway container
 stable-shell:
-	$(COMPOSE) exec gateway sh
+	$(COMPOSE_PROD) exec gateway sh
 
 ## stable-restart: restart the production gateway process (no rebuild)
 stable-restart:
-	$(COMPOSE) restart gateway
-
-# .env: create from .env.example if missing (dependency of stable-docker)
-.env:
-	@if [ ! -f .env ]; then \
-	  echo "Creating .env from .env.example..."; cp .env.example .env; \
-	  echo "Please edit .env to set SURREAL_USER and SURREAL_PASS"; \
-	fi
+	$(COMPOSE_PROD) restart gateway
 
 # ── 验证实例（docker）──────────────────────────────────────────────────
-# -p xylem-verify 隔离项目名；端口 10179/20203、数据 ~/.xylem-verify、卷 surrealdb-data-verify 与正式错开。
-# 镜像固定 xylem-gateway:dev，永不触发 registry 拉取。
-COMPOSE_VERIFY := docker compose -p xylem-verify -f docker-compose.yml -f docker-compose.verify.yml
-
-## dev-docker: build image + start the VERIFY stack (image xylem-gateway:dev, :10179/20203)
+# 与正式完全错开：数据 /data/xylem/dev、端口 10179、项目 xylem-verify、镜像 :dev。
+# 与 make deploy 同一条路径，只是 env 文件不同。
+## dev-docker: retired name — same path as make deploy with deploy/env/dev.env
 dev-docker:
-	@mkdir -p $(HOME)/.xylem-verify
-	XYLEM_IMAGE=$(IMAGE_DEV) XYLEM_HOME=$(HOME)/.xylem-verify XYLEM_PORT=10179 XYLEM_SURREAL_PORT=20203 $(COMPOSE_VERIFY) build
-	XYLEM_IMAGE=$(IMAGE_DEV) XYLEM_HOME=$(HOME)/.xylem-verify XYLEM_PORT=10179 XYLEM_SURREAL_PORT=20203 $(COMPOSE_VERIFY) up -d
-	@echo ""
-	@echo "VERIFY gateway   http://localhost:10179   (image $(IMAGE_DEV))"
-	@echo "VERIFY SurrealDB ws://localhost:20203"
-	@echo "logs: make dev-logs   down: make dev-docker-down"
+	@ENV_FILE=deploy/env/dev.env FRESH=$(FRESH) ./scripts/deploy.sh
 
 ## dev-docker-down: stop the verify stack (volumes kept)
 dev-docker-down:
-	XYLEM_IMAGE=$(IMAGE_DEV) $(COMPOSE_VERIFY) down
+	$(COMPOSE_DEV) down
 
 ## dev-logs: follow the verify gateway logs
 dev-logs:
-	$(COMPOSE_VERIFY) logs -f gateway
+	$(COMPOSE_DEV) logs -f gateway
 
 ## dev-shell: exec into the verify gateway container
 dev-shell:
-	$(COMPOSE_VERIFY) exec gateway sh
+	$(COMPOSE_DEV) exec gateway sh

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/eomecon/xylem/internal/core"
 	"github.com/eomecon/xylem/internal/fsx"
 )
 
@@ -26,17 +27,17 @@ type Credentials struct {
 	SavedAt time.Time `json:"saved_at"`
 }
 
-// CredentialsPath is ~/.xylem/credentials.json, next to config.json.
+// CredentialsPath is <client dir>/credentials.json — the client root, not the
+// gateway's data directory.
 func CredentialsPath() string {
-	if home, err := os.UserHomeDir(); err == nil {
-		return filepath.Join(home, ".xylem", "credentials.json")
-	}
-	return "credentials.json"
+	return core.ClientPath("credentials.json")
 }
 
-// LoadCredentials reads the saved device token, if any.
+// LoadCredentials reads the saved device token, if any. It also reads the
+// pre-split location (~/.xylem/credentials.json) so an existing login keeps
+// working until `xylem migrate-data --apply` moves it.
 func LoadCredentials() (*Credentials, error) {
-	b, err := os.ReadFile(CredentialsPath())
+	b, _, err := core.ReadClientFile("credentials.json")
 	if err != nil {
 		return nil, err
 	}

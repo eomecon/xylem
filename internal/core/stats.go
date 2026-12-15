@@ -50,10 +50,6 @@ type RequestLog struct {
 	// Breaker is the loop-breaker rule that intercepted this request ("loop" when 4 consecutive
 	// identical tool calls were detected). Empty when the breaker did not fire.
 	Breaker string `json:"breaker,omitempty"`
-	// KnowledgeInjected is how many historical fixes the gateway prepended to the
-	// request before forwarding it. Absent/0 on requests with no tool error and on
-	// lines written before this was tracked.
-	KnowledgeInjected int `json:"knowledge_injected,omitempty"`
 	// SessionHeader is the inbound session header name (for example
 	// X-Opencode-Session). Empty when the client sent none. A random
 	// x-opencode-session the gateway mints later for upstream is not recorded.
@@ -498,7 +494,6 @@ func RecordRequest(req *ChatRequest, resp *ChatResponse, err error, d time.Durat
 		l.Breaker = req.Breaker
 	}
 	if req != nil {
-		l.KnowledgeInjected = req.KnowledgeInjected
 		l.SessionHeader = req.SessionHeader
 	}
 	recordStat(l)

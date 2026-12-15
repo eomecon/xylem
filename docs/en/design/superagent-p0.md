@@ -30,7 +30,7 @@ Consequences (this is also the product story):
 
 The shape:
 
-```
+```bash
 xylem agent init          # writes ~/.xylem/agent.yaml (gateway address + token only, no vendor keys)
 xylem agent run "<task>"  # create a session in that directory, run the task, produce changes + a report
 xylem agent resume        # resume from the last session

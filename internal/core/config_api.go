@@ -12,14 +12,11 @@ import (
 )
 
 type configFile struct {
-	APIKey     string           `json:"api_key,omitempty"`  // platform auth key (client -> gateway)
-	Language   string           `json:"language,omitempty"` // UI / CLI language: zh | en (empty = follow system)
-	Providers  []ProviderConfig `json:"providers"`
-	Routing    RoutingConfig    `json:"routing"`
-	Storage    StorageConfig    `json:"storage,omitempty"`
-	Cache      CacheConfig      `json:"cache,omitempty"`
-	Trajectory TrajectoryConfig `json:"trajectory,omitempty"`
-	Knowledge  KnowledgeConfig  `json:"knowledge,omitempty"`
+	APIKey    string           `json:"api_key,omitempty"`  // platform auth key (client -> gateway)
+	Language  string           `json:"language,omitempty"` // UI / CLI language: zh | en (empty = follow system)
+	Providers []ProviderConfig `json:"providers"`
+	Routing   RoutingConfig    `json:"routing"`
+	Cache     CacheConfig      `json:"cache,omitempty"`
 }
 
 // CacheConfig is the `cache` section of config.json: how the gateway treats upstream prefix caching
@@ -32,35 +29,6 @@ type CacheConfig struct {
 	// asked for on the markers the gateway emits.
 	TTL string `json:"ttl,omitempty"`
 }
-
-// StorageConfig 是 config.json 的 storage 段：运行时状态的可查询投影。
-// 凭据不在这里 —— 配置文件会被备份、会被 GET /api/config 返回、会被贴进 issue，
-// 敏感值只从环境变量（XYLEM_SURREAL_USER / XYLEM_SURREAL_PASS）读。
-type StorageConfig struct {
-	SurrealDB SurrealDBConfig `json:"surrealdb,omitempty"`
-}
-
-// SurrealDBConfig 是 SurrealDB 投影的连接与行为参数。Enable 默认开（缺省 = 开，
-// 见 IsEnabled）：SurrealDB 是网关的卖点特性，要关的人显式写 false。
-//
-// Enable 用 *bool 而不是 bool：普通 bool 分不清「配置里没写」和「写了 false」，
-// 默认开就会在下次保存时把用户显式关掉的配置悄悄抹平。显式 false 必须能往返
-// GET/POST /api/config 与配置文件。
-type SurrealDBConfig struct {
-	Enable          *bool  `json:"enable,omitempty"`
-	Endpoint        string `json:"endpoint,omitempty"`
-	Namespace       string `json:"namespace,omitempty"`
-	Database        string `json:"database,omitempty"`
-	AllowRawSQL     bool   `json:"allow_raw_sql,omitempty"`
-	BatchSize       int    `json:"batch_size,omitempty"`
-	FlushIntervalMs int    `json:"flush_interval_ms,omitempty"`
-	RetentionDays   int    `json:"retention_days,omitempty"`
-	SweepIntervalMs int    `json:"sweep_interval_ms,omitempty"`
-}
-
-// IsEnabled resolves the master switch: an omitted enable (nil) means on, which
-// is the documented default since 2.9.0.
-func (c SurrealDBConfig) IsEnabled() bool { return c.Enable == nil || *c.Enable }
 
 type ProviderView struct {
 	Name      string      `json:"name"`
@@ -105,15 +73,7 @@ func (r *ModelRegistry) fileSave(cf configFile) error {
 		return err
 	}
 	r.refresh()
-	r.pushRemote(data)
 	return nil
-}
-
-// StorageConfig 返回 storage 段的快照。锁内拷贝，调用方拿到的不会随保存变化。
-func (r *ModelRegistry) StorageConfig() StorageConfig {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	return r.Storage
 }
 
 // CacheConfig returns a snapshot of the cache section (copied under lock, same as above).
@@ -149,10 +109,7 @@ func (r *ModelRegistry) refresh() {
 	r.PlatformKey = c.APIKey
 	r.Language = c.Language
 	r.Routing = c.Routing
-	r.Storage = c.Storage
 	r.Cache = c.Cache
-	r.Trajectory = c.Trajectory
-	r.Knowledge = c.Knowledge
 	if r.rr == nil {
 		r.rr = map[string]*uint64{}
 	}
@@ -227,7 +184,6 @@ func SaveConfig(body []byte) error {
 		return err
 	}
 	reg.refresh()
-	reg.pushRemote(data)
 	return nil
 }
 
@@ -242,7 +198,7 @@ func maskKey(k string) string {
 }
 
 func configToFile(reg *ModelRegistry) configFile {
-	cf := configFile{Language: reg.Language, Providers: []ProviderConfig{}, Routing: reg.Routing, Storage: reg.Storage, Cache: reg.Cache, Trajectory: reg.Trajectory, Knowledge: reg.Knowledge}
+	cf := configFile{Language: reg.Language, Providers: []ProviderConfig{}, Routing: reg.Routing, Cache: reg.Cache}
 	cf.APIKey = maskKey(reg.PlatformKey)
 	// Provider priority IS the array order, so write providerOrder first; anything missing from it
 	// (e.g. a provider added behind our back) is appended in name order instead of being dropped.

@@ -154,9 +154,11 @@ func placeholders(s string) string {
 		for j < len(s) && ((s[j] >= 'a' && s[j] <= 'z') || (s[j] >= 'A' && s[j] <= 'Z')) {
 			j++
 		}
-		if j > i+1 && j < len(s) {
+		// A verb at the end of the string is still a verb. Requiring a
+		// character after it hid "%s" in "… address %s".
+		if j > i+1 {
 			out = append(out, s[i:j])
-			i = j
+			i = j - 1
 		}
 	}
 	return strings.Join(out, ",")
