@@ -17,6 +17,7 @@
 - **`xylem tui` 新增「上下文压缩」阶段**：选完模型后显示 bili 是否已部署（`已复用 8787` / `已自建 18790` / `未部署`，带版本与 endpoint），已部署即让本次写入走压缩链路；未部署且有 `node` + `bili` 时可按 `d` 触发 `xylem bili deploy --own` 并重新探测，否则只提示并直连。自建实例在跑时还会顺带刷新窗口声明，结果以 `window: declared …` / `window: unchanged` / 一行 warn 显示，失败不阻断继续。
 - **`xylem setup --compress off|auto`**：默认 `off`，与以前完全一致；`auto` 在探测到已部署的压缩代理时把写入给 Agent 的 base URL 换成 `/bili/` 前缀，探测不到就按直连写入并提示。
 - **`xylem bili deploy --window N`**：直接声明这个上下文窗口，跳过 `/v1/models` 探测与本地模型表。网关和模型表都不认识所选模型时的兜底。
+- **控制台按最近请求判缓存，命中接不上时直接告警**：统计原来只给累计 `hit_rate`，累计值被修复之前的流量稀释，看不出现状。现在每个厂商/模型多给一份内存滚动窗口：`recent_requests` / `recent_prompt_tokens` / `recent_cached_in` / `recent_cache_write` / `recent_hit_rate`，以及带会话头的请求占比 `header_rate`；累计字段照旧。窗口里请求数 ≥ 20、prompt 累计 ≥ 10 万 token，且确实有缓存计数时才判：OpenCode 中继（provider 名或 base URL 落在 `opencode.ai`）命中率 < 90% 且无会话头的请求占一半以上 → `warning: session_header`；其余厂商命中率 < 60% → `warning: low_hit`。控制台把告警、告警文字和每条请求的 `session_header` 一起显示，不用再猜命中率为什么是 0。
 
 ### 变更
 - **`setup --dry-run` 预览对凭据值脱敏**（安全）：预览会把目标配置整份打印，其中可能包含上次写入的 `ANTHROPIC_AUTH_TOKEN` / `api_key` 等明文。现在键名像凭据的字段（`*token`、`*_key`、`*secret`、`*password`、`authorization` 等，忽略大小写与 `-`/`_`）的值一律替换为 `***`，并在末尾说明隐藏了几处；长度不足 6 的值（如 `key: "on"`）保持原样，`Authorization: Bearer <token>` 只遮 token 保留 scheme。**只影响预览，实际写入保留原值。**
@@ -32,6 +33,8 @@
 - **容器显式两个根**：`XYLEM_HOME`（服务端根）与 `XYLEM_CLIENT_DIR` 都写进 compose 和 `xylem docker`，客户端根不再落在挂载目录里。
 - **`make deploy` 自证**：结束打印 env 文件、镜像 tag、git sha、数据目录与属主；部署只认发布镜像与清单，工作目录里的 compose/代码版本不参与。
 - **分发只走 GitHub Releases**：两个安装脚本删掉 `--repo` 参数与按地区自动选源的整段（原来 `ipinfo.io` 判定 `CN` 时默认走 Gitee），只从 `https://github.com/eomecon/xylem/releases` 下载；`XYLEM_VERSION` 固定版本、`XYLEM_INSTALL_DIR` 改目录、`XYLEM_BASE_URL` 覆盖下载根（离线/本地源，需带版本）都保留。官网 `https://eomecon.com/xylem/install.sh` 仍是唯一对外入口。
+- **`/api/providers/:name/test` 可以指定模型**：可选 `?model=` 指定探测该 provider 上哪个模型（禁用中的也能测），不带时仍是第一个启用的模型；名字不在这个 provider 上返回 400。控制台的「测试模型」下拉与 curl 预览跟着选中的模型走。
+- **`xylem hermes` 给 xylem provider 写 `session_affinity_header = x-opencode-session`**：Hermes 每轮带同一个 `x-opencode-session`，网关原样转给上游，OpenCode 的前缀缓存在多轮之间才接得上；不写时网关每个请求现生成随机值，上游当成新会话。改完需重启 hermes-gateway，`xylem hermes` 的提示里也加了这句。
 
 ### 移除
 - **裸 `docker compose up` 退役**：compose 里不再有 `${HOST_UID:-1000}`、`${XYLEM_HOME:-${HOME}/.xylem}` 这类回退默认值，缺 env 文件就直接报错。`.env.example`、`docker-compose.verify.yml` 删除。
