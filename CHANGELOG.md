@@ -45,6 +45,7 @@
 - **窗口声明不再被静默跳过，且与 `xylem models` 的 `auto` 行一致**：真实部署里网关的 `/v1/models` 每个条目都没有 `context_length`，`WindowFor` 解不出窗口，`DeclareModelWindow` 拿到 `ctx<=0` 直接返回，声明没写进配置——bili 于是按兜底窗口跑，压缩触发点错位。现在先用本地模型表（`xylem models` 那份）补上网关没给的窗口；解析不出窗口的可路由模型（如网关别名 `gemini-helium`）不会被静默排除后让最小值变大，`auto` 的下界取「模型列表最小已知窗口」与「模型表 `auto` 行」的较小值，本机因此是 128000 而不是 1000000；这类模型会单独列出并提示「声明的数字是可能偏高的下界」。完全解不出时（或网关读不到）打一行明确警告并提示 `xylem bili deploy --own --window N`，不再沉默。
 - **设备登录链接在反向代理后面用回 https**：`xylem tui --gateway https://…` 打印的确认页地址原来一律是 `http://`，因为 `verificationURI()` 只看 `r.TLS`，而 TLS 在反向代理处就终止了，到网关这里始终是 nil。现在 scheme 由一处实现（`internal/httpx.Scheme`）决定：`X-Forwarded-Proto` 的第一个值（去空白、转小写）是 `http`/`https` 就用它，否则回退到 `r.TLS`，再否则 `http`；`ftp`、`ws`、空串这类值不会被拼进 URL。`gatewayOrigin()`（`/install` 脚本的地址）改用同一处实现，原来的两套写法删掉。
 - **客户端目录写不进去时，`xylem tui` 不再退出**：把网关地址记到客户端目录的 `tui-gateway` 失败（目录属于别的用户、只读挂载、容器里）原来会让命令直接报 `permission denied` 退出，`--gateway` 和在地址框里手输地址两条路都一样。现在只打一行警告，本次照样用这个地址；空地址、非 http/https 的地址仍然拒绝、不写文件。
+- **`/v1/chat/completions` 的 usage 补 OpenAI 口径的缓存字段**：非流式原来只把缓存命中写在顶层 `cached_tokens`，而 OpenAI 口径在 `prompt_tokens_details.cached_tokens`，只认后者的下游（billion-context 的缓存命中率就是它）因此一直显示 null。现在两种口径同时给：顶层 `cached_tokens` 保留，`prompt_tokens_details.cached_tokens` 按实际值写出，`cache_write_tokens` 有值时一并放进 `prompt_tokens_details`；`ChatResponse` 与流式 chunk 共用同一份序列化（`core.Usage.MarshalJSON`）。
 
 ## [2.10.2] - 2026-12-15
 

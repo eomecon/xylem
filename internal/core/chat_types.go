@@ -112,6 +112,19 @@ func (c *CacheIntent) empty() bool {
 	return c == nil || (!c.Tools && !c.System && len(c.Breakpoints) == 0)
 }
 
+// StreamOptions is the client's OpenAI `stream_options` object. Only
+// include_usage carries information here: OpenAI emits the final usage chunk
+// only when it was asked for, and this gateway follows the same rule.
+type StreamOptions struct {
+	IncludeUsage bool `json:"include_usage,omitempty"`
+}
+
+// WantsUsage reports whether the client asked for the final usage chunk. A nil
+// StreamOptions (the Anthropic and Responses entries never fill it) means no.
+func (o *StreamOptions) WantsUsage() bool {
+	return o != nil && o.IncludeUsage
+}
+
 type ChatRequest struct {
 	Model       string            `json:"model"`
 	Messages    []Message         `json:"messages"`
@@ -132,6 +145,11 @@ type ChatRequest struct {
 	Tools      json.RawMessage `json:"tools,omitempty"`
 	ToolChoice json.RawMessage `json:"tool_choice,omitempty"`
 	Stream     bool            `json:"stream,omitempty"` // client wants SSE; the gateway asks the upstream for a stream and relays it
+	// StreamOptions is the client's OpenAI stream_options object. The gateway
+	// always asks its upstream for usage — that is what fills the ledger — so
+	// this records only whether the *client* wants the final usage chunk,
+	// which the re-framed stream emits on request and not otherwise.
+	StreamOptions *StreamOptions `json:"stream_options,omitempty"`
 	// Intent is the classified task type (chat/code/reasoning/long). Set once by Select before
 	// routing; recorded in the request ledger and never accepted from the client.
 	Intent string `json:"-"`
@@ -168,6 +186,45 @@ type Usage struct {
 	// upstream that does cache, while both zero means the upstream reports no cache
 	// at all.
 	CacheWriteTokens int `json:"cache_write_tokens,omitempty"`
+}
+
+// UsageDetails is the OpenAI `prompt_tokens_details` object.
+type UsageDetails struct {
+	// CachedTokens is the cache hit, i.e. the same number as Usage.CachedTokens.
+	CachedTokens int `json:"cached_tokens"`
+	// CacheWriteTokens mirrors Usage.CacheWriteTokens (Anthropic's
+	// cache_creation_input_tokens); omitted when the upstream reported none.
+	CacheWriteTokens int `json:"cache_write_tokens,omitempty"`
+}
+
+// OpenAIUsage returns the wire shape of the token counts: the documented
+// prompt_tokens_details object plus the flat cached_tokens /
+// cache_write_tokens fields this gateway has always written. Both are emitted
+// on purpose — dropping the flat ones breaks existing callers, and dropping
+// the nested ones leaves tools that only read
+// prompt_tokens_details.cached_tokens (billion-context) without a hit rate.
+func (u Usage) OpenAIUsage() map[string]any {
+	details := map[string]any{"cached_tokens": u.CachedTokens}
+	out := map[string]any{
+		"prompt_tokens":         u.PromptTokens,
+		"completion_tokens":     u.CompletionTokens,
+		"total_tokens":          u.TotalTokens,
+		"prompt_tokens_details": details,
+	}
+	if u.CachedTokens > 0 {
+		out["cached_tokens"] = u.CachedTokens
+	}
+	if u.CacheWriteTokens > 0 {
+		out["cache_write_tokens"] = u.CacheWriteTokens
+		details["cache_write_tokens"] = u.CacheWriteTokens
+	}
+	return out
+}
+
+// MarshalJSON writes Usage in the OpenAI shape (see OpenAIUsage), so the
+// one-shot chat response and the streaming usage chunk carry the same fields.
+func (u Usage) MarshalJSON() ([]byte, error) {
+	return json.Marshal(u.OpenAIUsage())
 }
 
 type ChatChoice struct {
