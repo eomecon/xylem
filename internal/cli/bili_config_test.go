@@ -256,6 +256,7 @@ func TestDeclareModelWindowKeepsCustomTopLevelKeys(t *testing.T) {
 // with the model list injected so nothing dials a gateway.
 func TestDeclareGatewayWindowWritesDeclaredEntry(t *testing.T) {
 	setLang(t, "en")
+	isolateBiliHome(t) // no local model table: the catalog min is the only source
 	path := writeGoldenConfig(t)
 	old := fetchWindowModels
 	t.Cleanup(func() { fetchWindowModels = old })
@@ -267,7 +268,7 @@ func TestDeclareGatewayWindowWritesDeclaredEntry(t *testing.T) {
 	}
 	out := captureOut(t)
 
-	declareGatewayWindow(path, "http://127.0.0.1:10178/v1")
+	declareGatewayWindow(path, "http://127.0.0.1:10178/v1", 0)
 
 	got := readJSON(t, path)
 	providers, _ := got["providers"].(map[string]any)
@@ -294,7 +295,7 @@ func TestDeclareGatewayWindowSkipsUnreachable(t *testing.T) {
 	}
 	out := captureOut(t)
 
-	declareGatewayWindow(path, "http://127.0.0.1:10178")
+	declareGatewayWindow(path, "http://127.0.0.1:10178", 0)
 
 	body, err := os.ReadFile(path)
 	if err != nil {
@@ -305,6 +306,202 @@ func TestDeclareGatewayWindowSkipsUnreachable(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "skipping") {
 		t.Fatalf("no skip warning:\n%s", out.String())
+	}
+}
+
+// TestDeclareGatewayWindowHonorsOverride proves --window wins and skips the
+// probe: the escape hatch must work even with a gateway that cannot be reached.
+func TestDeclareGatewayWindowHonorsOverride(t *testing.T) {
+	setLang(t, "en")
+	path := writeGoldenConfig(t)
+	old := fetchWindowModels
+	t.Cleanup(func() { fetchWindowModels = old })
+	fetchWindowModels = func(string) ([]ModelInfo, error) {
+		t.Fatal("--window must skip /v1/models")
+		return nil, nil
+	}
+	out := captureOut(t)
+
+	declareGatewayWindow(path, "http://127.0.0.1:10178", 262144)
+
+	got := readJSON(t, path)
+	providers, _ := got["providers"].(map[string]any)
+	route, _ := providers["http://127.0.0.1:10178"].(map[string]any)
+	models, _ := route["models"].(map[string]any)
+	entry, _ := models[AutoAlias].(map[string]any)
+	if entry == nil || entry["context"] != float64(262144) {
+		t.Fatalf("override not declared: %#v", entry)
+	}
+	if !strings.Contains(out.String(), "source flag") {
+		t.Fatalf("override should be reported as source flag:\n%s", out.String())
+	}
+}
+
+// TestResolveBiliWindowFallsBackToTable is defect A: the real gateway listed
+// its models without context_length, WindowFor read that as "unknown", and the
+// declaration was skipped. The local model table has the numbers.
+func TestResolveBiliWindowFallsBackToTable(t *testing.T) {
+	withSavedTable(t, `{"version":2,"source":"test","models":[
+	  {"id":"deepseek-v4-1-flash-261017","input":1000000,"output":384000},
+	  {"id":"small-model","input":131072,"output":8192}]}`)
+	old := fetchWindowModels
+	t.Cleanup(func() { fetchWindowModels = old })
+	fetchWindowModels = func(string) ([]ModelInfo, error) {
+		// The gateway reports no limits, as the real one did.
+		return []ModelInfo{
+			{Provider: "ha-gateway", Name: "doubao/deepseek-v4-1-flash-261017"},
+			{Provider: "ha-gateway", Name: "small-model"},
+		}, nil
+	}
+
+	ctx, source, unresolved, err := resolveBiliWindow("http://127.0.0.1:10178", 0)
+	if err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	if ctx != 131072 {
+		t.Fatalf("ctx = %d, want the auto-min 131072 from the table", ctx)
+	}
+	if source != "auto-min+table" {
+		t.Fatalf("source = %q, want auto-min+table", source)
+	}
+	if len(unresolved) != 0 {
+		t.Fatalf("unresolved = %v, both models carry a table window", unresolved)
+	}
+}
+
+// TestResolveBiliWindowMatchesModelsAutoRow is the regression for the 1000000
+// defect. The gateway listed four entries and none carried context_length:
+// `auto`, `xylem-auto-1.1`, `doubao/deepseek-v4-1-flash-261017` (table 1M) and
+// `gemini/gemini-helium` (unknown to the table). Models() drops the two alias
+// rows, so the catalog minimum came out as the 1M model; the window the alias
+// should declare is the one `xylem models` prints for `auto`, 128000.
+func TestResolveBiliWindowMatchesModelsAutoRow(t *testing.T) {
+	withSavedTable(t, `{"version":2,"source":"test","models":[
+	  {"id":"auto","display":"Auto Route","input":128000,"output":16384},
+	  {"id":"deepseek-v4-1-flash-261017","input":1000000,"output":384000}]}`)
+	old := fetchWindowModels
+	t.Cleanup(func() { fetchWindowModels = old })
+	fetchWindowModels = func(string) ([]ModelInfo, error) {
+		// The two alias rows are what the gateway sends; Models() filters them,
+		// so the routable set is just the two real models, with no limits.
+		return []ModelInfo{
+			{Provider: "ha-gateway", Name: "doubao/deepseek-v4-1-flash-261017"},
+			{Provider: "ha-gateway", Name: "gemini/gemini-helium"},
+		}, nil
+	}
+
+	ctx, source, unresolved, err := resolveBiliWindow("http://127.0.0.1:10178", 0)
+	if err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	if ctx != 128000 {
+		t.Fatalf("ctx = %d, want 128000 (the table's auto row), not the 1M catalog minimum", ctx)
+	}
+	if source != "auto-min+table" {
+		t.Fatalf("source = %q, want auto-min+table", source)
+	}
+	// gemini-helium is routable but nothing knows its window: it must be named,
+	// not silently dropped, so the caller can say the bound may be too high.
+	if len(unresolved) != 1 || unresolved[0] != "gemini/gemini-helium" {
+		t.Fatalf("unresolved = %v, want [gemini/gemini-helium]", unresolved)
+	}
+}
+
+// TestResolveBiliWindowWithoutAutoRowIsConservative pins the fallback when the
+// table has no `auto` row: the known minimum still wins over an unknown model,
+// and that unknown model is reported rather than assumed satisfiable.
+func TestResolveBiliWindowWithoutAutoRowIsConservative(t *testing.T) {
+	withSavedTable(t, `{"version":2,"source":"test","models":[
+	  {"id":"known-model","input":131072,"output":8192}]}`)
+	old := fetchWindowModels
+	t.Cleanup(func() { fetchWindowModels = old })
+	fetchWindowModels = func(string) ([]ModelInfo, error) {
+		return []ModelInfo{
+			{Provider: "p", Name: "known-model"},
+			{Provider: "p", Name: "gateway-only-alias"},
+		}, nil
+	}
+
+	ctx, source, unresolved, err := resolveBiliWindow("http://127.0.0.1:10178", 0)
+	if err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	if ctx != 131072 || source != "auto-min+table" {
+		t.Fatalf("got ctx=%d source=%s, want 131072/auto-min+table", ctx, source)
+	}
+	if len(unresolved) != 1 || unresolved[0] != "gateway-only-alias" {
+		t.Fatalf("unresolved = %v", unresolved)
+	}
+}
+
+// TestDeclareGatewayWindowFallsBackToTable is the same fix at the deploy level:
+// the declaration actually lands in the file.
+func TestDeclareGatewayWindowFallsBackToTable(t *testing.T) {
+	setLang(t, "en")
+	withSavedTable(t, `{"version":2,"source":"test","models":[
+	  {"id":"mystery-model","input":65536,"output":8192}]}`)
+	path := writeGoldenConfig(t)
+	old := fetchWindowModels
+	t.Cleanup(func() { fetchWindowModels = old })
+	fetchWindowModels = func(string) ([]ModelInfo, error) {
+		return []ModelInfo{{Provider: "p", Name: "mystery-model"}}, nil
+	}
+	out := captureOut(t)
+
+	declareGatewayWindow(path, "http://127.0.0.1:10178", 0)
+
+	providers, _ := readJSON(t, path)["providers"].(map[string]any)
+	route, _ := providers["http://127.0.0.1:10178"].(map[string]any)
+	models, _ := route["models"].(map[string]any)
+	entry, _ := models[AutoAlias].(map[string]any)
+	if entry == nil || entry["context"] != float64(65536) {
+		t.Fatalf("table window not declared: %#v", entry)
+	}
+	if !strings.Contains(out.String(), "declared") {
+		t.Fatalf("no declaration line:\n%s", out.String())
+	}
+}
+
+// TestDeclareGatewayWindowWarnsWhenNothingKnown proves the silent skip is
+// gone: with no window anywhere the user sees a warning naming --window, and
+// the config is left alone.
+func TestDeclareGatewayWindowWarnsWhenNothingKnown(t *testing.T) {
+	setLang(t, "en")
+	withSavedTable(t, `{"version":2,"source":"test","models":[]}`)
+	path := writeGoldenConfig(t)
+	old := fetchWindowModels
+	t.Cleanup(func() { fetchWindowModels = old })
+	fetchWindowModels = func(string) ([]ModelInfo, error) {
+		return []ModelInfo{{Provider: "p", Name: "mystery-model"}}, nil
+	}
+	out := captureOut(t)
+
+	declareGatewayWindow(path, "http://127.0.0.1:10178", 0)
+
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body) != goldenBiliConfig {
+		t.Fatalf("config changed with no known window:\n%s", body)
+	}
+	text := out.String()
+	if !strings.Contains(text, "no context declaration") {
+		t.Fatalf("no warning:\n%s", text)
+	}
+	if !strings.Contains(text, "--window") {
+		t.Fatalf("warning does not name the escape hatch:\n%s", text)
+	}
+}
+
+// withSavedTable writes the synced model table where modelspec reads it, so a
+// test can control the table without the machine's own copy leaking in.
+func withSavedTable(t *testing.T, table string) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("XYLEM_CLIENT_DIR", dir)
+	if err := os.WriteFile(filepath.Join(dir, "models.json"), []byte(table), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 
