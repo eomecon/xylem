@@ -13,9 +13,26 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
+// isolateHome points HOME and the XDG roots at one temp directory. Every path
+// the CLI resolves from a bare home (core.LegacyRoot's ~/.xylem fallback, the
+// agent configs, modelspec's table) follows HOME, so redirecting only the
+// xylem overrides still lets a real file on this machine leak into a test: a
+// client file in ~/.xylem is read when the isolated client root has none, and
+// ServerDir() falls back to ~/.xylem for anything the test does not override.
+// A test that asserts an empty/default value needs all of them isolated.
+func isolateHome(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
+	return home
+}
+
 func isolateTUIConfig(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
+	isolateHome(t)
 	t.Setenv("XYLEM_CONFIG_DIR", dir)
 	t.Setenv("XYLEM_HOME", dir)
 	t.Setenv("XYLEM_GATEWAY_URL", "")

@@ -91,6 +91,14 @@ func TestTUIHelpMentionsRememberAndPaste(t *testing.T) {
 
 func TestTUIGatewayFlagUsesChanged(t *testing.T) {
 	dir := t.TempDir()
+	// ResolveTUIGateway reads the client root and, when it has no tui-gateway,
+	// the legacy ~/.xylem copy, which follows HOME. Isolating only the xylem
+	// overrides leaves the real file readable, so the "unset flag" case sees a
+	// machine's stored address instead of the env/default one.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
 	t.Setenv("XYLEM_CONFIG_DIR", dir)
 	t.Setenv("XYLEM_HOME", dir)
 	t.Setenv("XYLEM_GATEWAY_URL", "http://from-env:10178")
