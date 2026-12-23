@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/eomecon/xylem/internal/httpx"
 )
 
 // cliBinaryPath locates the xylem CLI binary distributed alongside the gateway.
@@ -35,14 +37,11 @@ func HandleInstallScript(w http.ResponseWriter, r *http.Request) {
 	io.WriteString(w, script)
 }
 
-// gatewayOrigin returns the address the client uses for the gateway (scheme inferred from X-Forwarded-Proto).
+// gatewayOrigin returns the address the client uses for the gateway. The scheme
+// comes from httpx.Scheme so a reverse proxy is honoured the same way as the
+// device-login page.
 func gatewayOrigin(r *http.Request) string {
-	scheme := "http"
-	if proto := r.Header.Get("X-Forwarded-Proto"); proto != "" {
-		scheme = proto
-	} else if r.TLS != nil {
-		scheme = "https"
-	}
+	scheme := httpx.Scheme(r)
 	host := r.Host
 	if host == "" {
 		host = "127.0.0.1:10178"

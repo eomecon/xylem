@@ -1,6 +1,7 @@
 package install
 
 import (
+	"crypto/tls"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -35,24 +36,37 @@ func TestHandleInstallScript(t *testing.T) {
 	}
 }
 
-// TestGatewayOrigin covers the scheme and host resolution.
+// TestGatewayOrigin covers the scheme and host resolution. The scheme follows
+// httpx.Scheme: a trusted X-Forwarded-Proto wins (first value, trimmed and
+// lowercased), then r.TLS, then plain http. An untrusted value must fall back
+// instead of being pasted into the origin.
 func TestGatewayOrigin(t *testing.T) {
 	cases := []struct {
 		name  string
 		host  string
 		proto string
+		tls   bool
 		want  string
 	}{
-		{"plain http", "127.0.0.1:10178", "", "http://127.0.0.1:10178"},
-		{"forwarded https", "example.com", "https", "https://example.com"},
-		{"forwarded http", "example.com", "http", "http://example.com"},
-		{"empty host", "", "", "http://127.0.0.1:10178"},
+		{"plain http", "127.0.0.1:10178", "", false, "http://127.0.0.1:10178"},
+		{"forwarded https", "example.com", "https", false, "https://example.com"},
+		{"forwarded http", "example.com", "http", false, "http://example.com"},
+		{"empty host", "", "", false, "http://127.0.0.1:10178"},
+		{"direct tls", "example.com", "", true, "https://example.com"},
+		{"forwarded chain takes the first", "example.com", "https, http", false, "https://example.com"},
+		{"uppercase header value", "example.com", "HTTPS", false, "https://example.com"},
+		{"untrusted value falls back", "example.com", "ftp", false, "http://example.com"},
+		{"untrusted value falls back to tls", "example.com", "ftp", true, "https://example.com"},
 	}
 	for _, c := range cases {
 		r := httptest.NewRequest("GET", "/install", nil)
 		r.Host = c.host
 		if c.proto != "" {
 			r.Header.Set("X-Forwarded-Proto", c.proto)
+		}
+		r.TLS = nil
+		if c.tls {
+			r.TLS = &tls.ConnectionState{}
 		}
 		if got := gatewayOrigin(r); got != c.want {
 			t.Fatalf("%s: origin = %q, want %q", c.name, got, c.want)

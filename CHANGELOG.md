@@ -43,6 +43,7 @@
 - **`xylem bili status` 能看到自建实例**：以前只报 reuse 优先的结论，18790 起来了也显示 `mode: reuse`。现在每次探两个端口，分两行报 `shared:` / `own:`（各自 `absent` / `up <版本>`），再用 `routing:` 说明实际走哪个；`mode:` / `origin:` / `version:` 保持原取值不变。`window:` 一行同时报自建配置的窗口声明，缺声明时直接说「未声明」。
 - **自建实例不再与 8787 共享会话库**：`xylem.json` 现在写 `sessions.dir = ~/.local/share/billion-context/sessions-xylem`（遵循 `XDG_DATA_HOME`）。此前两个实例共用 `~/.local/share/billion-context/sessions/index.db`，bili 自己会警告两个进程分别走同一批 session alarm，日志里也出现了 `live foreign writer pid …`。已有的自建配置在下次 `deploy` 时补上这个键，其余键原样保留；8787 的配置与服务完全不动。
 - **窗口声明不再被静默跳过，且与 `xylem models` 的 `auto` 行一致**：真实部署里网关的 `/v1/models` 每个条目都没有 `context_length`，`WindowFor` 解不出窗口，`DeclareModelWindow` 拿到 `ctx<=0` 直接返回，声明没写进配置——bili 于是按兜底窗口跑，压缩触发点错位。现在先用本地模型表（`xylem models` 那份）补上网关没给的窗口；解析不出窗口的可路由模型（如网关别名 `gemini-helium`）不会被静默排除后让最小值变大，`auto` 的下界取「模型列表最小已知窗口」与「模型表 `auto` 行」的较小值，本机因此是 128000 而不是 1000000；这类模型会单独列出并提示「声明的数字是可能偏高的下界」。完全解不出时（或网关读不到）打一行明确警告并提示 `xylem bili deploy --own --window N`，不再沉默。
+- **设备登录链接在反向代理后面用回 https**：`xylem tui --gateway https://…` 打印的确认页地址原来一律是 `http://`，因为 `verificationURI()` 只看 `r.TLS`，而 TLS 在反向代理处就终止了，到网关这里始终是 nil。现在 scheme 由一处实现（`internal/httpx.Scheme`）决定：`X-Forwarded-Proto` 的第一个值（去空白、转小写）是 `http`/`https` 就用它，否则回退到 `r.TLS`，再否则 `http`；`ftp`、`ws`、空串这类值不会被拼进 URL。`gatewayOrigin()`（`/install` 脚本的地址）改用同一处实现，原来的两套写法删掉。
 - **客户端目录写不进去时，`xylem tui` 不再退出**：把网关地址记到客户端目录的 `tui-gateway` 失败（目录属于别的用户、只读挂载、容器里）原来会让命令直接报 `permission denied` 退出，`--gateway` 和在地址框里手输地址两条路都一样。现在只打一行警告，本次照样用这个地址；空地址、非 http/https 的地址仍然拒绝、不写文件。
 
 ## [2.10.2] - 2026-12-15
