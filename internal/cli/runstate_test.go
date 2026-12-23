@@ -52,6 +52,9 @@ func saveHooks(t *testing.T) {
 func useConfigDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
+	// ServerDir() falls back to ~/.xylem, so isolating HOME also keeps a real
+	// config.json out of these tests.
+	isolateHome(t)
 	t.Setenv("XYLEM_CONFIG_DIR", dir)
 	return dir
 }
