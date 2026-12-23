@@ -148,7 +148,7 @@ func (r *ModelRegistry) streamVia(client ProviderClient, cand RouteDecision, req
 			res.Model = c.Model
 		}
 		if c.Usage != nil {
-			res.Usage = mergeUsage(res.Usage, c.Usage)
+			res.Usage = MergeUsage(res.Usage, c.Usage)
 		}
 		if c.FinishReason != "" {
 			res.FinishReason = c.FinishReason
@@ -173,14 +173,14 @@ func (r *ModelRegistry) streamVia(client ProviderClient, cand RouteDecision, req
 	return res, true, nil
 }
 
-// mergeUsage folds one chunk's usage into the running total.
+// MergeUsage folds one chunk's usage into the running total.
 //
 // Both dialects report cumulative counts, but they split them across events: Anthropic puts
 // input + cache_read + cache_creation on message_start and output_tokens on message_delta, while
 // OpenAI sends one final chunk. Letting the last event win therefore drops the cache hit the
 // upstream reported at the start of the stream — the one number this whole path exists for — so
 // each field keeps its maximum.
-func mergeUsage(into, from *Usage) *Usage {
+func MergeUsage(into, from *Usage) *Usage {
 	if from == nil {
 		return into
 	}

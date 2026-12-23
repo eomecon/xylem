@@ -282,7 +282,7 @@ func TestAnthropicStreamUsageCarriesCacheRead(t *testing.T) {
 func TestMergeUsageKeepsCacheReadFromMessageStart(t *testing.T) {
 	start := &Usage{PromptTokens: 850, CachedTokens: 800, CacheWriteTokens: 30, TotalTokens: 850}
 	delta := &Usage{PromptTokens: 0, CompletionTokens: 12, TotalTokens: 12}
-	got := mergeUsage(start, delta)
+	got := MergeUsage(start, delta)
 	if got.CachedTokens != 800 || got.CacheWriteTokens != 30 {
 		t.Fatalf("cache counts erased by the delta event: %+v", got)
 	}

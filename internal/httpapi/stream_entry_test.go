@@ -25,12 +25,19 @@ type streamingUpstream struct {
 	gap        time.Duration
 	// anthropic serves the Anthropic event dialect instead of the OpenAI one.
 	anthropic bool
+	// usage overrides the counts in the last frame; nil means the small
+	// default set below.
+	usage map[string]any
+	// lastBody is the JSON body of the last upstream request (for assertions
+	// on what the gateway asked for).
+	lastBody map[string]any
 }
 
 func newStreamingUpstream(t *testing.T) *streamingUpstream {
 	t.Helper()
 	u := &streamingUpstream{}
 	u.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&u.lastBody)
 		w.Header().Set("Content-Type", "text/event-stream")
 		flusher := w.(http.Flusher)
 		if u.firstDelay > 0 {
@@ -85,10 +92,14 @@ func newStreamingUpstream(t *testing.T) *streamingUpstream {
 				time.Sleep(u.gap)
 			}
 		}
+		usage := u.usage
+		if usage == nil {
+			usage = map[string]any{"prompt_tokens": 9, "completion_tokens": 4}
+		}
 		final, _ := json.Marshal(map[string]any{
 			"id": "chatcmpl-1", "model": "gpt-4o",
 			"choices": []any{map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": "stop"}},
-			"usage":   map[string]any{"prompt_tokens": 9, "completion_tokens": 4},
+			"usage":   usage,
 		})
 		w.Write([]byte("data: " + string(final) + "\n\n"))
 		flusher.Flush()
