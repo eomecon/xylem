@@ -30,7 +30,7 @@ import (
 // provider that ignores stream=true and answers with a normal body. The
 // client sees a well-formed stream either way — only the latency is the old
 // one.
-func streamFallback(w http.ResponseWriter, req *core.ChatRequest, resp *core.ChatResponse, write func(core.Chunk) error, finish func(string)) {
+func streamFallback(w http.ResponseWriter, req *core.ChatRequest, resp *core.ChatResponse, write func(core.Chunk) error, finish func(string, *core.Usage)) {
 	if resp == nil {
 		writeJSON(w, 500, core.ErrorResponse(errors.New("upstream returned no answer")))
 		return
@@ -41,7 +41,9 @@ func streamFallback(w http.ResponseWriter, req *core.ChatRequest, resp *core.Cha
 			return
 		}
 	}
-	finish(respFinishReason(resp))
+	// The replay never carried the counts as a chunk, so hand them to the
+	// finish step directly; otherwise a replayed answer reports no usage.
+	finish(respFinishReason(resp), &resp.Usage)
 }
 
 // respFinishReason reports the finish reason of a completed answer.
@@ -68,7 +70,8 @@ func StreamChatCompletions(w http.ResponseWriter, req *core.ChatRequest) {
 		if _, ok := w.(http.Flusher); ok {
 			stream, _ := protocol.NewChatStream(w, req.Model)
 			if stream != nil {
-				streamFallback(w, req, synth, stream.Write, func(f string) { stream.Finish(f) })
+				stream.SetIncludeUsage(req.StreamOptions.WantsUsage())
+				streamFallback(w, req, synth, stream.Write, stream.Finish)
 				core.RecordStreamRequest(req, &core.StreamResult{
 					Model: synth.Model,
 					Usage: &synth.Usage,
@@ -100,6 +103,9 @@ func StreamChatCompletions(w http.ResponseWriter, req *core.ChatRequest) {
 	ensure := func() *protocol.ChatStream {
 		if stream == nil {
 			stream, _ = protocol.NewChatStream(w, req.Model)
+			// The client's stream_options decide whether the usage chunk is
+			// emitted; the upstream is always asked for the counts.
+			stream.SetIncludeUsage(req.StreamOptions.WantsUsage())
 		}
 		return stream
 	}
@@ -116,7 +122,7 @@ func StreamChatCompletions(w http.ResponseWriter, req *core.ChatRequest) {
 				// answer now would show up as "partial answer + the full
 				// one" — two answers — so this branch may only close the
 				// stream, never replay.
-				stream.Finish("error")
+				stream.Finish("error", nil)
 				core.RecordStreamRequest(req, res, err, time.Since(start))
 				return
 			}
@@ -130,7 +136,7 @@ func StreamChatCompletions(w http.ResponseWriter, req *core.ChatRequest) {
 				core.RecordStreamRequest(req, nil, herr, time.Since(start))
 				return
 			}
-			streamFallback(w, req, resp, ensure().Write, func(f string) { ensure().Finish(f) })
+			streamFallback(w, req, resp, ensure().Write, func(f string, u *core.Usage) { ensure().Finish(f, u) })
 			core.RecordStreamRequest(req, &core.StreamResult{
 				Model: resp.Model,
 				Usage: &resp.Usage,
@@ -147,12 +153,12 @@ func StreamChatCompletions(w http.ResponseWriter, req *core.ChatRequest) {
 		}
 		// A real failure mid-answer: end the stream cleanly so the client is
 		// not left waiting, and record the error.
-		stream.Finish("error")
+		stream.Finish("error", nil)
 		core.RecordStreamRequest(req, res, err, time.Since(start))
 		return
 	}
 	core.RecordStreamRequest(req, res, nil, time.Since(start))
-	ensure().Finish(streamFinish(res))
+	ensure().Finish(streamFinish(res), res.Usage)
 }
 
 // streamFinish reports the finish reason of a streamed answer.
@@ -176,7 +182,7 @@ func StreamMessages(w http.ResponseWriter, req *core.ChatRequest, model string) 
 		if _, ok := w.(http.Flusher); ok {
 			stream, _ := protocol.NewAnthropicStream(w, model)
 			if stream != nil {
-				streamFallback(w, req, synth, stream.Write, func(f string) { stream.Finish(f, &synth.Usage) })
+				streamFallback(w, req, synth, stream.Write, func(f string, u *core.Usage) { stream.Finish(f, u) })
 				core.RecordStreamRequest(req, &core.StreamResult{
 					Model: synth.Model,
 					Usage: &synth.Usage,
@@ -234,7 +240,7 @@ func StreamMessages(w http.ResponseWriter, req *core.ChatRequest, model string) 
 				core.RecordStreamRequest(req, nil, herr, time.Since(start))
 				return
 			}
-			streamFallback(w, req, resp, ensure().Write, func(f string) { ensure().Finish(f, &resp.Usage) })
+			streamFallback(w, req, resp, ensure().Write, func(f string, u *core.Usage) { ensure().Finish(f, u) })
 			core.RecordStreamRequest(req, &core.StreamResult{
 				Model: resp.Model,
 				Usage: &resp.Usage,

@@ -24,8 +24,8 @@ func TestChatStreamFinishIsIdempotent(t *testing.T) {
 	if err := stream.Write(core.Chunk{ID: "chatcmpl-1", Model: "gpt-4o", Content: "hi"}); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
-	stream.Finish("stop")
-	stream.Finish("stop")
+	stream.Finish("stop", nil)
+	stream.Finish("stop", nil)
 
 	body := rec.Body.String()
 	if n := strings.Count(body, "[DONE]"); n != 1 {

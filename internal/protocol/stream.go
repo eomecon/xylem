@@ -29,6 +29,14 @@ type ChatStream struct {
 	created int64
 	started bool
 	stopped bool
+	// includeUsage records the client's stream_options.include_usage: OpenAI
+	// emits the final usage chunk only when it was asked for, and so does this
+	// stream (see Finish).
+	includeUsage bool
+	// usage is what the answer cost, folded from the chunks that carried
+	// counts. Kept even when the client did not ask for it: the caller reuses
+	// it for the ledger.
+	usage *core.Usage
 }
 
 // NewChatStream starts an OpenAI chat stream and writes the role frame.
@@ -64,8 +72,19 @@ func (s *ChatStream) start() {
 	s.w.Send(s.chunk(map[string]any{"role": "assistant", "content": ""}, nil))
 }
 
+// SetIncludeUsage records whether the client asked for the final usage chunk
+// (OpenAI stream_options.include_usage). Set it before Finish; without it the
+// stream stays exactly as it was and ends at [DONE].
+func (s *ChatStream) SetIncludeUsage(v bool) {
+	s.includeUsage = v
+}
+
 // Write sends one chunk. The first chunk carries the answer's id and model.
 func (s *ChatStream) Write(c core.Chunk) error {
+	// The upstream puts the token counts in its last frame, which carries no
+	// content: folding them here keeps them even though nothing is written for
+	// that frame.
+	s.usage = core.MergeUsage(s.usage, c.Usage)
 	if c.ID != "" && s.id == "" {
 		s.id = c.ID
 	}
@@ -105,8 +124,15 @@ func (s *ChatStream) Write(c core.Chunk) error {
 	return nil
 }
 
-// Finish writes the final chunk with the finish reason and the terminator.
-func (s *ChatStream) Finish(finish string) {
+// Finish writes the final chunk with the finish reason, the usage chunk when
+// the client asked for one, and the terminator.
+//
+// usage is the whole answer's token count and takes precedence over what the
+// chunks carried: the one-shot fallback replays an answer whose counts never
+// travelled as a chunk. Either source may be nil, in which case no usage chunk
+// is written — an empty one would tell the client "0 tokens" and hide a real
+// count.
+func (s *ChatStream) Finish(finish string, usage *core.Usage) {
 	// A stream closes exactly once: a second Finish must not emit another
 	// finish chunk and [DONE], which a client renders as a duplicated answer.
 	if s.stopped {
@@ -117,6 +143,22 @@ func (s *ChatStream) Finish(finish string) {
 		finish = "stop"
 	}
 	s.w.Send(s.chunk(map[string]any{}, finish))
+	u := usage
+	if u == nil {
+		u = s.usage
+	}
+	if s.includeUsage && u != nil {
+		// OpenAI puts the counts in a final chunk whose choices list is empty:
+		// it is not part of the answer, only its price tag.
+		s.w.Send(map[string]any{
+			"id":      s.id,
+			"object":  "chat.completion.chunk",
+			"created": s.created,
+			"model":   s.model,
+			"choices": []any{},
+			"usage":   u.OpenAIUsage(),
+		})
+	}
 	s.w.Done()
 	s.stopped = true
 }
@@ -469,6 +511,10 @@ func (s *ResponsesStream) Finish(finish string, usage *core.Usage) {
 		if u["total_tokens"] == 0 {
 			u["total_tokens"] = usage.PromptTokens + usage.CompletionTokens
 		}
+		// Same shape as the one-shot response: the cache hit travels in
+		// input_tokens_details.cached_tokens, which is where an OpenAI-shaped
+		// client reads it.
+		u["input_tokens_details"] = map[string]any{"cached_tokens": usage.CachedTokens}
 	}
 	resp := s.responseObject("completed", output)
 	resp["usage"] = u
