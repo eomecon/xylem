@@ -41,6 +41,43 @@ func UpstreamOrigin(gateway string) string {
 	return u.Scheme + "://" + u.Host
 }
 
+// patchBiliConfig applies mutate to the JSON document at configPath and writes
+// it back only when mutate reports a change. A missing file is treated as an
+// empty document, so the first write still produces something bili accepts.
+// Every other key is left alone; only the touched subtree is re-serialized.
+func patchBiliConfig(configPath string, mutate func(doc map[string]any) bool) (changed bool, err error) {
+	doc := map[string]any{}
+	raw, readErr := os.ReadFile(configPath)
+	switch {
+	case readErr == nil:
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			return false, fmt.Errorf("%s: %w", configPath, err)
+		}
+		if doc == nil {
+			doc = map[string]any{}
+		}
+	case os.IsNotExist(readErr):
+		// First write: an empty document plus whatever mutate adds.
+	default:
+		return false, readErr
+	}
+	if !mutate(doc) {
+		return false, nil
+	}
+	body, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return false, err
+	}
+	body = append(body, '\n')
+	if _, err := backupFile(configPath); err != nil {
+		return false, err
+	}
+	if err := fsx.WriteFileAtomic(configPath, body, 0o600); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // DeclareModelWindow writes providers[upstream].models[model].context (and
 // output when out > 0) into a bili config, leaving every other key untouched.
 // ctx <= 0 means "nothing known": the file is not read or written and

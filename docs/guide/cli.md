@@ -210,6 +210,12 @@ xylem bili stop [--dry-run] [--purge]
   兜底窗口，压缩触发点就错位了。
 - **复用 8787 时一律不写声明**：那是别的进程的共享配置，改它会影响到使用者之外的会话。
 
+自建实例用独立会话库：配置里写 `sessions.dir = ~/.local/share/billion-context/sessions-xylem`
+（遵循 `XDG_DATA_HOME`）。与 8787 共用 `sessions` 目录是 bili 支持的行为，但它自己的文档警告两个进程
+分别走同一批 session alarm（split-brain contest），真实部署里也确实出现了 `live foreign writer pid …`。
+已有的自建配置会在下次 `deploy` 时补上这个键，其余键原样保留；`~/.config/billion-context/billion-context.json`
+（8787 的配置）永远不动。
+
 ### 其他 Agent 怎么接
 
 xylem 只接管它自己的 5 个 Agent（Claude Code / Codex CLI / OpenCode / omp / Hermes Agent），方式是改写它们的

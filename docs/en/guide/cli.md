@@ -228,6 +228,13 @@ The owned instance writes a window declaration into its own config:
 - **Reusing 8787 never writes the declaration**: that is another process's shared config, and changing it would
   affect sessions beyond the user's own.
 
+The owned instance also gets its own session store, `~/.local/share/billion-context/sessions-xylem` (honouring
+`XDG_DATA_HOME`), through `sessions.dir` in its config. Sharing the 8787 daemon's `sessions` directory is
+supported by bili, but its own docs warn about two processes walking the same session alarms, and a real deploy
+showed exactly that (`live foreign writer pid …`). An existing owned config gains the key on the next deploy;
+every other key is left as it was, and `~/.config/billion-context/billion-context.json` (the 8787 daemon's
+config) is never touched.
+
 ### How other agents attach
 
 xylem only manages its own five agents (Claude Code / Codex CLI / OpenCode / omp / Hermes Agent), by rewriting

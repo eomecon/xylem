@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,10 +39,34 @@ const (
   "network": {
     "allowPrivateHttpProviders": true
   },
+  "sessions": {
+    "dir": %s
+  },
   "providers": {}
 }
 `
 )
+
+// BiliSessionsDir is the owned instance's session store. Sharing
+// ~/.local/share/billion-context/sessions with the 8787 daemon is supported by
+// bili but its own docs warn about two processes walking the same session
+// alarms ("split-brain contest"), and the real deploy showed exactly that
+// (`live foreign writer pid …`). A sibling directory keeps the two apart; the
+// shared daemon's config is never touched.
+func BiliSessionsDir() string {
+	dir := strings.TrimSpace(os.Getenv("XDG_DATA_HOME"))
+	if dir == "" {
+		dir = filepath.Join(homeDir(), ".local", "share")
+	}
+	return filepath.Join(dir, "billion-context", "sessions-xylem")
+}
+
+// biliOwnConfigBody is the config written on a first deploy, with the session
+// directory substituted so the JSON stays readable. strconv.Quote keeps the
+// value valid JSON even when the home directory carries a quote or backslash.
+func biliOwnConfigBody() string {
+	return fmt.Sprintf(biliOwnConfigJSON, strconv.Quote(BiliSessionsDir()))
+}
 
 // runCmdFn runs one service-manager command. It is a variable so tests can
 // record the command set instead of touching systemd or launchd.
@@ -93,20 +118,42 @@ func BiliConfigPath() string {
 	return filepath.Join(dir, "billion-context", "xylem.json")
 }
 
-// ensureBiliConfig writes the dedicated config only when the file does not
-// exist yet. An existing file is left byte-for-byte untouched: it may carry
-// hand-tuned provider pins that a redeploy must not reset.
-func ensureBiliConfig() (path string, created bool, err error) {
+// ensureBiliConfig writes the dedicated config when the file does not exist
+// yet. An existing file keeps its hand-tuned provider pins byte-for-byte, with
+// one deliberate exception: `sessions.dir` is added when it is missing, because
+// a config written before this key existed shares the 8787 daemon's session
+// store and bili then logs a foreign-writer warning. It reports whether the
+// session directory was added to an existing file.
+func ensureBiliConfig() (path string, created, sessionsAdded bool, err error) {
 	path = BiliConfigPath()
 	if _, statErr := os.Stat(path); statErr == nil {
-		return path, false, nil
+		sessionsAdded, err = ensureBiliSessionsDir(path)
+		return path, false, sessionsAdded, err
 	} else if !errors.Is(statErr, os.ErrNotExist) {
-		return path, false, statErr
+		return path, false, false, statErr
 	}
-	if err := fsx.WriteFileAtomic(path, []byte(biliOwnConfigJSON), 0o600); err != nil {
-		return path, false, err
+	if err := fsx.WriteFileAtomic(path, []byte(biliOwnConfigBody()), 0o600); err != nil {
+		return path, false, false, err
 	}
-	return path, true, nil
+	return path, true, false, nil
+}
+
+// ensureBiliSessionsDir adds sessions.dir to an existing config, leaving every
+// other key alone. A file that already names a directory is not rewritten: the
+// user may have pointed it somewhere on purpose.
+func ensureBiliSessionsDir(path string) (changed bool, err error) {
+	return patchBiliConfig(path, func(doc map[string]any) bool {
+		sessions, _ := doc["sessions"].(map[string]any)
+		if sessions == nil {
+			sessions = map[string]any{}
+		}
+		if dir, _ := sessions["dir"].(string); strings.TrimSpace(dir) != "" {
+			return false
+		}
+		sessions["dir"] = BiliSessionsDir()
+		doc["sessions"] = sessions
+		return true
+	})
 }
 
 // biliExecutable resolves the bili binary to an absolute path for ExecStart:
@@ -221,7 +268,7 @@ func deployBili(opts BiliDeployOptions) error {
 	if opts.DryRun {
 		fmt.Fprintln(cliOut, i18n.T("bili.deploy.dryrun"))
 		fmt.Fprintln(cliOut, i18n.Tf("bili.deploy.summary", BiliConfigPath(), biliOwnPort, biliServiceName))
-		fmt.Fprint(cliOut, biliOwnConfigJSON)
+		fmt.Fprint(cliOut, biliOwnConfigBody())
 		fmt.Fprintln(cliOut, i18n.Tf("bili.deploy.window_dryrun", UpstreamOrigin(opts.gatewayURL()), AutoAlias))
 		if opts.Window > 0 {
 			fmt.Fprintln(cliOut, i18n.Tf("bili.deploy.window_override", opts.Window))
@@ -229,13 +276,16 @@ func deployBili(opts BiliDeployOptions) error {
 		return installBiliService(true)
 	}
 
-	cfgPath, created, err := ensureBiliConfig()
+	cfgPath, created, sessionsAdded, err := ensureBiliConfig()
 	if err != nil {
 		return err
 	}
-	if created {
+	switch {
+	case created:
 		fmt.Fprintln(cliOut, i18n.Tf("bili.deploy.config_written", cfgPath))
-	} else {
+	case sessionsAdded:
+		fmt.Fprintln(cliOut, i18n.Tf("bili.deploy.sessions_added", cfgPath, BiliSessionsDir()))
+	default:
 		fmt.Fprintln(cliOut, i18n.Tf("bili.deploy.config_kept", cfgPath))
 	}
 
