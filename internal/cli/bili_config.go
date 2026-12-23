@@ -156,6 +156,28 @@ func DeclareModelWindow(configPath, upstream, model string, ctx, out int) (chang
 	return true, nil
 }
 
+// DeclaredModelWindow reports the window already written for one model, or 0.
+// It reads without touching the file, so `xylem bili status` can say whether
+// the owned instance carries a declaration.
+func DeclaredModelWindow(configPath, upstream, model string) int {
+	if configPath == "" || upstream == "" || model == "" {
+		return 0
+	}
+	raw, err := os.ReadFile(configPath)
+	if err != nil {
+		return 0
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return 0
+	}
+	providers, _ := doc["providers"].(map[string]any)
+	route, _ := providers[upstream].(map[string]any)
+	models, _ := route["models"].(map[string]any)
+	entry, _ := models[model].(map[string]any)
+	return asInt(entry["context"])
+}
+
 // asInt normalizes the JSON number types encoding/json produces.
 func asInt(v any) int {
 	switch n := v.(type) {

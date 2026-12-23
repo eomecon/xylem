@@ -40,6 +40,7 @@
 - **Gitee / GitCode 镜像机制删除**：`.github/workflows/mirror.yml`、`scripts/sync-code.sh`、`scripts/publish-readme.sh`、`scripts/sync-repo-secrets.sh`、`scripts/upload-release.sh`，以及 `docs/readme/platforms/{gitee,gitcode}.json` 与 `docs/readme/out/` 下的两份平台 README 全部删除；`readme.py` 只剩 GitHub 一份清单，不再做跨站提及检查。`--repo github|gitee|gitcode` 这一参数随之消失，带 `--repo` 的旧命令行会以「未知选项」退出。官网仓里的脚本副本原由 `upload-release.sh` 顺带推送，现在改由新的 `scripts/sync-install-to-website.sh`（`make sync-website`）负责。
 
 ### 修复
+- **`xylem bili status` 能看到自建实例**：以前只报 reuse 优先的结论，18790 起来了也显示 `mode: reuse`。现在每次探两个端口，分两行报 `shared:` / `own:`（各自 `absent` / `up <版本>`），再用 `routing:` 说明实际走哪个；`mode:` / `origin:` / `version:` 保持原取值不变。`window:` 一行同时报自建配置的窗口声明，缺声明时直接说「未声明」。
 - **自建实例不再与 8787 共享会话库**：`xylem.json` 现在写 `sessions.dir = ~/.local/share/billion-context/sessions-xylem`（遵循 `XDG_DATA_HOME`）。此前两个实例共用 `~/.local/share/billion-context/sessions/index.db`，bili 自己会警告两个进程分别走同一批 session alarm，日志里也出现了 `live foreign writer pid …`。已有的自建配置在下次 `deploy` 时补上这个键，其余键原样保留；8787 的配置与服务完全不动。
 - **窗口声明不再被静默跳过**：真实部署里网关的 `/v1/models` 每个条目都没有 `context_length`，`WindowFor` 解不出窗口，`DeclareModelWindow` 拿到 `ctx<=0` 直接返回，声明没写进配置——bili 于是按兜底窗口跑，压缩触发点错位。现在先用本地模型表（`xylem models` 那份）补上网关没给的窗口，`xylem-auto-1.1` 仍取可路由模型里的最小已知窗口；两边都解不出时（或网关读不到）打一行明确警告并提示 `xylem bili deploy --own --window N`，不再沉默。
 - **客户端目录写不进去时，`xylem tui` 不再退出**：把网关地址记到客户端目录的 `tui-gateway` 失败（目录属于别的用户、只读挂载、容器里）原来会让命令直接报 `permission denied` 退出，`--gateway` 和在地址框里手输地址两条路都一样。现在只打一行警告，本次照样用这个地址；空地址、非 http/https 的地址仍然拒绝、不写文件。

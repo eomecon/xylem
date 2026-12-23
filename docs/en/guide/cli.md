@@ -175,13 +175,16 @@ hand.
 ### `xylem bili status|deploy|stop`
 
 ```bash
-xylem bili status                      # read-only: prints mode (reuse/own/absent), origin, version
+xylem bili status                      # read-only: mode (reuse/own/absent), origin, version, both ports
 xylem bili deploy [--dry-run] [--own] [--gateway URL] [--window N]
 xylem bili stop [--dry-run] [--purge]
 ```
 
-- `status`: probes only; starts nothing, stops nothing, writes no file. The probe order is the shared instance
-  `127.0.0.1:8787` → the xylem-owned instance `127.0.0.1:18790` → `absent`.
+- `status`: probes only; starts nothing, stops nothing, writes no file. Both ports are probed every time —
+  `shared:` (`127.0.0.1:8787`) and `own:` (`127.0.0.1:18790`), each `absent` or `up <version>` — because reuse-first
+  routing means `mode: reuse` alone hides a running owned instance. A `routing:` line then says which one an
+  agent would actually use (reuse wins). When the owned config exists, a `window:` line reports the declared
+  `context` or says it is missing. The `mode:` / `origin:` / `version:` lines keep their old values for scripts.
 - `deploy`: probes 8787 first; **as soon as the shared instance is running it just reports "reusing" and exits 0,
   writing no file and touching no service**. Only with no shared instance does it write the owned instance's
   config and register the service (below). `--own` skips the 8787 probe and forces the owned 18790 instance, for a

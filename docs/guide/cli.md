@@ -165,13 +165,16 @@ created_at: 2026-12-10T00:10:30Z
 ### `xylem bili status|deploy|stop`
 
 ```bash
-xylem bili status                      # 只读：打印 mode（reuse/own/absent）、origin、version
+xylem bili status                      # 只读：mode（reuse/own/absent）、origin、version，以及两个端口各自状态
 xylem bili deploy [--dry-run] [--own] [--gateway URL] [--window N]
 xylem bili stop [--dry-run] [--purge]
 ```
 
-- `status`：只探测，不启动、不停止、不写文件。探测顺序是共享实例 `127.0.0.1:8787` → xylem 自管实例
-  `127.0.0.1:18790` → `absent`。
+- `status`：只探测，不启动、不停止、不写文件。每次都探两个端口，分两行报 `shared:`（`127.0.0.1:8787`）与
+  `own:`（`127.0.0.1:18790`），各自 `absent` 或 `up <版本>`——因为复用优先的路由下，只看 `mode: reuse`
+  会看不见正在跑的自建实例。随后一行 `routing:` 说明 Agent 实际会走哪一个（reuse 优先）。自建配置存在时再报
+  一行 `window:`，写明已声明的 `context`，或者明确说「未声明」。`mode:` / `origin:` / `version:` 三行保持
+  原取值，给解析输出的脚本用。
 - `deploy`：先探测 8787；**只要共享实例在跑就直接报「复用」并退出 0，不写任何文件、不启停任何东西**。
   没有共享实例时才写自建实例的配置并注册服务（见下）。`--own` 跳过 8787 探测，强制部署自建的 18790 实例，
   用来在共享实例存在的机器上仍要一份独立配置的场景。`--gateway` 指定 Agent 要连的网关，其 origin 会成为

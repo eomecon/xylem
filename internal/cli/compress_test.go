@@ -4,9 +4,10 @@
 package cli
 
 import (
-	"bytes"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -165,32 +166,118 @@ func TestCompressProxyGatewayURL(t *testing.T) {
 	}
 }
 
-// TestRunBiliStatusOutput pins the three-line report `xylem bili status`
-// prints. It goes through cliOut so the test never touches stdout directly.
+// TestRunBiliStatusOutput pins the compat lines and the two-port report
+// `xylem bili status` prints. It goes through cliOut so the test never touches
+// stdout directly.
 func TestRunBiliStatusOutput(t *testing.T) {
+	setLang(t, "en")
+	isolateBiliHome(t)
 	reuse := fakeBili(t, "0.1.219")
 	useOrigins(t, reuse.URL, "")
 
-	var buf bytes.Buffer
-	old := cliOut
-	cliOut = &buf
-	t.Cleanup(func() { cliOut = old })
-
-	if code := RunBiliStatus(); code != 0 {
+	out := captureOut(t)
+	if code := RunBiliStatus(""); code != 0 {
 		t.Fatalf("RunBiliStatus = %d", code)
 	}
-	out := buf.String()
+	text := out.String()
 	for _, want := range []string{
 		"mode: " + compressModeReuse,
 		"origin: " + reuse.URL,
 		"version: 0.1.219",
+		"shared: up 0.1.219 (127.0.0.1:8787)",
+		"own: absent (127.0.0.1:18790)",
+		"routing: reusing",
 	} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("output missing %q:\n%s", want, out)
+		if !strings.Contains(text, want) {
+			t.Fatalf("output missing %q:\n%s", want, text)
 		}
 	}
-	if strings.Contains(out, "hint:") {
-		t.Fatalf("reuse must not print a runtime hint:\n%s", out)
+	if strings.Contains(text, "hint:") {
+		t.Fatalf("reuse must not print a runtime hint:\n%s", text)
+	}
+	if strings.Contains(text, "window:") {
+		t.Fatalf("no config exists yet, so there is nothing to report a window in:\n%s", text)
+	}
+}
+
+// TestRunBiliStatusReportsBothPorts is defect C: with reuse-first routing a
+// running own instance used to be invisible. Both ports are reported, and
+// routing still says reuse wins.
+func TestRunBiliStatusReportsBothPorts(t *testing.T) {
+	setLang(t, "en")
+	isolateBiliHome(t)
+	reuse := fakeBili(t, "0.1.219")
+	own := fakeBili(t, "0.1.221")
+	useOrigins(t, reuse.URL, own.URL)
+
+	out := captureOut(t)
+	if code := RunBiliStatus(""); code != 0 {
+		t.Fatalf("RunBiliStatus = %d", code)
+	}
+	text := out.String()
+	for _, want := range []string{
+		"mode: " + compressModeReuse,
+		"shared: up 0.1.219",
+		"own: up 0.1.221",
+		"routing: reusing the shared instance",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("output missing %q:\n%s", want, text)
+		}
+	}
+}
+
+// TestRunBiliStatusOwnOnlyRouting covers the case the old report did handle:
+// only the owned instance answers, so routing names it.
+func TestRunBiliStatusOwnOnlyRouting(t *testing.T) {
+	setLang(t, "en")
+	isolateBiliHome(t)
+	own := fakeBili(t, "0.1.221")
+	useOrigins(t, "", own.URL)
+
+	out := captureOut(t)
+	if code := RunBiliStatus(""); code != 0 {
+		t.Fatalf("RunBiliStatus = %d", code)
+	}
+	text := out.String()
+	for _, want := range []string{
+		"shared: absent",
+		"own: up 0.1.221",
+		"routing: the xylem-owned instance",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("output missing %q:\n%s", want, text)
+		}
+	}
+}
+
+// TestRunBiliStatusShowsWindowDeclaration proves the status surfaces whether
+// the owned config carries a window: a missing declaration is exactly the
+// silent failure this issue is about.
+func TestRunBiliStatusShowsWindowDeclaration(t *testing.T) {
+	setLang(t, "en")
+	isolateBiliHome(t)
+	own := fakeBili(t, "0.1.221")
+	useOrigins(t, "", own.URL)
+	path := ownConfigFixture(t)
+
+	out := captureOut(t)
+	if code := RunBiliStatus(""); code != 0 {
+		t.Fatalf("RunBiliStatus = %d", code)
+	}
+	if !strings.Contains(out.String(), "window: not declared") {
+		t.Fatalf("missing window warning:\n%s", out.String())
+	}
+
+	if _, err := DeclareModelWindow(path, UpstreamOrigin(defaultBiliGatewayURL), AutoAlias, 131072, 0); err != nil {
+		t.Fatal(err)
+	}
+	out = captureOut(t)
+	if code := RunBiliStatus(""); code != 0 {
+		t.Fatalf("RunBiliStatus = %d", code)
+	}
+	if !strings.Contains(out.String(), "window: providers["+UpstreamOrigin(defaultBiliGatewayURL)+"].models["+AutoAlias+"].context = 131072") {
+		t.Fatalf("declared window not reported:\n%s", out.String())
 	}
 }
 
@@ -198,25 +285,33 @@ func TestRunBiliStatusOutput(t *testing.T) {
 // deployed. An empty PATH makes both lookups fail without depending on what
 // this machine happens to have installed.
 func TestRunBiliStatusAbsentHint(t *testing.T) {
+	setLang(t, "en")
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), ".config"))
 	useOrigins(t, "", "")
 	t.Setenv("PATH", "")
+	oldLook := lookPathFn
+	t.Cleanup(func() { lookPathFn = oldLook })
+	lookPathFn = func(string) (string, error) { return "", errors.New("not found") }
 
-	var buf bytes.Buffer
-	old := cliOut
-	cliOut = &buf
-	t.Cleanup(func() { cliOut = old })
-
-	if code := RunBiliStatus(); code != 0 {
+	out := captureOut(t)
+	if code := RunBiliStatus(""); code != 0 {
 		t.Fatalf("RunBiliStatus = %d", code)
 	}
-	out := buf.String()
-	if !strings.Contains(out, "mode: "+compressModeAbsent) {
-		t.Fatalf("missing absent mode:\n%s", out)
+	text := out.String()
+	if !strings.Contains(text, "mode: "+compressModeAbsent) {
+		t.Fatalf("missing absent mode:\n%s", text)
 	}
-	if !strings.Contains(out, "hint: ") {
-		t.Fatalf("missing runtime hint:\n%s", out)
+	if !strings.Contains(text, "hint: ") {
+		t.Fatalf("missing runtime hint:\n%s", text)
 	}
-	if !strings.Contains(out, i18n.T("bili.status.unknown")) {
-		t.Fatalf("absent origin/version must read as unknown:\n%s", out)
+	if !strings.Contains(text, "shared: absent") || !strings.Contains(text, "own: absent") {
+		t.Fatalf("both ports must read as absent:\n%s", text)
+	}
+	if !strings.Contains(text, "routing: direct") {
+		t.Fatalf("absent must route directly:\n%s", text)
+	}
+	if !strings.Contains(text, i18n.T("bili.status.unknown")) {
+		t.Fatalf("absent origin/version must read as unknown:\n%s", text)
 	}
 }
