@@ -166,7 +166,7 @@ created_at: 2026-12-10T00:10:30Z
 
 ```bash
 xylem bili status                      # 只读：打印 mode（reuse/own/absent）、origin、version
-xylem bili deploy [--dry-run] [--own] [--gateway URL]
+xylem bili deploy [--dry-run] [--own] [--gateway URL] [--window N]
 xylem bili stop [--dry-run] [--purge]
 ```
 
@@ -175,7 +175,8 @@ xylem bili stop [--dry-run] [--purge]
 - `deploy`：先探测 8787；**只要共享实例在跑就直接报「复用」并退出 0，不写任何文件、不启停任何东西**。
   没有共享实例时才写自建实例的配置并注册服务（见下）。`--own` 跳过 8787 探测，强制部署自建的 18790 实例，
   用来在共享实例存在的机器上仍要一份独立配置的场景。`--gateway` 指定 Agent 要连的网关，其 origin 会成为
-  窗口声明的 key；默认取 `XYLEM_GATEWAY_URL`，否则 `http://127.0.0.1:10178`。
+  窗口声明的 key；默认取 `XYLEM_GATEWAY_URL`，否则 `http://127.0.0.1:10178`。`--window N` 直接声明
+  这个上下文窗口，跳过 `/v1/models` 探测与本地模型表——网关和模型表都不认识所选模型时的兜底。
 - `stop`：只停 xylem 自管的 `xylem-bili` 服务（Linux `systemctl --user stop` + `disable`；macOS `launchctl bootout`）。
   **绝不出现指向 8787 或 `billion-context.service` 的启停命令。** `--purge` 额外删除单元文件与自建实例的配置。
 - `--dry-run`：`deploy` 与 `stop` 支持。只打印将要写入的文件内容与将要执行的命令，不落盘、不执行。
@@ -202,7 +203,11 @@ xylem bili stop [--dry-run] [--purge]
 
 - `providers` 的键是**上游** URL，也就是网关，不是 bili 自己的端口。写成 `:8787` / `:18790` 会匹配不到任何请求，
   属于 route-miss，声明静默失效。
-- `context` 取网关模型列表里最小的已知窗口（`auto` 语义），所以任何自动选型都不会超窗。
+- `context` 取网关模型列表里最小的已知窗口（`auto` 语义），所以任何自动选型都不会超窗。网关没有给
+  `context_length` 的条目会用本地模型表（`xylem models` 那份）补上——否则只按名字注册的 provider
+  会让这个声明静默消失。`--window N` 优先于两者。
+- 完全解不出窗口时，`deploy` 会打一行明确警告并提示 `--window N`，不再静默跳过：否则 bili 会退回自己的
+  兜底窗口，压缩触发点就错位了。
 - **复用 8787 时一律不写声明**：那是别的进程的共享配置，改它会影响到使用者之外的会话。
 
 ### 其他 Agent 怎么接

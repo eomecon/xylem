@@ -60,6 +60,10 @@ type BiliDeployOptions struct {
 	// GatewayURL is the gateway the agents will use; its origin becomes the
 	// providers key in the bili config. Empty means the loopback default.
 	GatewayURL string
+	// Window is an explicit context window for the declaration. It skips the
+	// /v1/models probe and the local model table, which is the escape hatch
+	// when neither of them knows the routed model.
+	Window int
 }
 
 // defaultBiliGatewayURL is what `xylem tui` and `xylem setup` also default to.
@@ -219,6 +223,9 @@ func deployBili(opts BiliDeployOptions) error {
 		fmt.Fprintln(cliOut, i18n.Tf("bili.deploy.summary", BiliConfigPath(), biliOwnPort, biliServiceName))
 		fmt.Fprint(cliOut, biliOwnConfigJSON)
 		fmt.Fprintln(cliOut, i18n.Tf("bili.deploy.window_dryrun", UpstreamOrigin(opts.gatewayURL()), AutoAlias))
+		if opts.Window > 0 {
+			fmt.Fprintln(cliOut, i18n.Tf("bili.deploy.window_override", opts.Window))
+		}
 		return installBiliService(true)
 	}
 
@@ -234,7 +241,7 @@ func deployBili(opts BiliDeployOptions) error {
 
 	// Only the owned instance gets a window declaration: the shared 8787
 	// daemon's config belongs to whoever started it.
-	declareGatewayWindow(cfgPath, opts.gatewayURL())
+	declareGatewayWindow(cfgPath, opts.gatewayURL(), opts.Window)
 
 	fmt.Fprintln(cliOut, i18n.T("bili.deploy.starting"))
 	if err := installBiliService(false); err != nil {

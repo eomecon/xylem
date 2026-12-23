@@ -269,6 +269,50 @@ func TestBiliDeployOwnOverridesReuse(t *testing.T) {
 	}
 }
 
+// stubWindows makes the window probe hermetic: the deploy tests must not dial
+// whatever gateway happens to run on this machine.
+func stubWindows(t *testing.T, models []ModelInfo, err error) {
+	t.Helper()
+	old := fetchWindowModels
+	t.Cleanup(func() { fetchWindowModels = old })
+	fetchWindowModels = func(string) ([]ModelInfo, error) { return models, err }
+}
+
+// stubOwnReady keeps deploy from waiting 5s for a proxy the fake service never
+// actually starts.
+func stubOwnReady(t *testing.T) {
+	t.Helper()
+	oldWait := waitBiliOwnFn
+	waitBiliOwnFn = func(time.Duration) (string, bool) { return "0.1.219", true }
+	t.Cleanup(func() { waitBiliOwnFn = oldWait })
+}
+
+// TestBiliDeployWindowFlagEndToEnd is the deploy-level proof of --window: the
+// declaration lands even though the gateway knows nothing.
+func TestBiliDeployWindowFlagEndToEnd(t *testing.T) {
+	isolateBiliHome(t)
+	setLang(t, "en")
+	useOrigins(t, "", "")
+	recordCmds(t)
+	out := captureOut(t)
+	stubOwnReady(t)
+	stubWindows(t, nil, errors.New("gateway down"))
+
+	if err := deployBili(BiliDeployOptions{Own: true, Window: 200000}); err != nil {
+		t.Fatalf("deployBili(--window) = %v", err)
+	}
+	providers, _ := readJSON(t, BiliConfigPath())["providers"].(map[string]any)
+	route, _ := providers[UpstreamOrigin(defaultBiliGatewayURL)].(map[string]any)
+	models, _ := route["models"].(map[string]any)
+	entry, _ := models[AutoAlias].(map[string]any)
+	if entry == nil || entry["context"] != float64(200000) {
+		t.Fatalf("--window not declared: %#v", entry)
+	}
+	if strings.Contains(out.String(), "skipping") {
+		t.Fatalf("--window still probed the gateway:\n%s", out.String())
+	}
+}
+
 // TestBiliServicePathEnvPutsNodeFirst proves the unit's PATH can find node even
 // when the caller's PATH does not (graphical logins often lack an nvm dir).
 func TestBiliServicePathEnvPutsNodeFirst(t *testing.T) {

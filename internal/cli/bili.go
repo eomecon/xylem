@@ -17,6 +17,7 @@ type BiliOptions struct {
 	Purge      bool
 	Own        bool
 	GatewayURL string
+	Window     int
 }
 
 // RunBili implements `xylem bili [status|deploy|stop]`. status is the default.
@@ -37,7 +38,7 @@ func RunBili(args []string, opts BiliOptions) int {
 	case "status":
 		return RunBiliStatus()
 	case "deploy":
-		return RunBiliDeploy(BiliDeployOptions{DryRun: opts.DryRun, Own: opts.Own, GatewayURL: opts.GatewayURL})
+		return RunBiliDeploy(BiliDeployOptions{DryRun: opts.DryRun, Own: opts.Own, GatewayURL: opts.GatewayURL, Window: opts.Window})
 	case "stop":
 		return RunBiliStop(BiliStopOptions{Purge: opts.Purge, DryRun: opts.DryRun})
 	default:

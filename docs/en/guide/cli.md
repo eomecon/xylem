@@ -176,7 +176,7 @@ hand.
 
 ```bash
 xylem bili status                      # read-only: prints mode (reuse/own/absent), origin, version
-xylem bili deploy [--dry-run] [--own] [--gateway URL]
+xylem bili deploy [--dry-run] [--own] [--gateway URL] [--window N]
 xylem bili stop [--dry-run] [--purge]
 ```
 
@@ -187,7 +187,8 @@ xylem bili stop [--dry-run] [--purge]
   config and register the service (below). `--own` skips the 8787 probe and forces the owned 18790 instance, for a
   machine that already runs the shared one but still wants a separate config. `--gateway` sets the gateway the
   agent connects to; its origin becomes the key of the window declaration. It defaults to `XYLEM_GATEWAY_URL`,
-  otherwise `http://127.0.0.1:10178`.
+  otherwise `http://127.0.0.1:10178`. `--window N` declares that exact context window and skips the
+  `/v1/models` probe and the local model table — the fallback for a routed model neither of them knows.
 - `stop`: stops only the xylem-owned `xylem-bili` service (Linux `systemctl --user stop` + `disable`; macOS
   `launchctl bootout`). **No start/stop command ever points at 8787 or `billion-context.service`.** `--purge`
   additionally removes the unit file and the owned instance's config.
@@ -219,7 +220,11 @@ The owned instance writes a window declaration into its own config:
 - `providers` keys are **upstream** URLs — the gateway — not bili's own port. Writing `:8787` / `:18790` matches
   no request, is a route miss, and the declaration is silently ignored.
 - `context` takes the smallest known window in the gateway's model list (the `auto` semantics), so no automatic
-  selection can overflow it.
+  selection can overflow it. An entry the gateway reports without `context_length` is filled from the local model
+  table (`xylem models`), which is what makes this work for a provider registered by name alone. `--window N`
+  overrides both.
+- When no window can be resolved, `deploy` prints a warning naming `--window N` instead of skipping silently:
+  bili would otherwise fall back to its own default and compression would trigger off-target.
 - **Reusing 8787 never writes the declaration**: that is another process's shared config, and changing it would
   affect sessions beyond the user's own.
 

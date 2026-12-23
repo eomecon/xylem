@@ -13,6 +13,7 @@ import (
 
 	"github.com/eomecon/xylem/internal/fsx"
 	"github.com/eomecon/xylem/internal/i18n"
+	"github.com/eomecon/xylem/internal/modelspec"
 )
 
 // billion-context resolves a model's context window from, in order: the
@@ -141,25 +142,68 @@ var fetchWindowModels = func(gatewayURL string) ([]ModelInfo, error) {
 	return gw.Models()
 }
 
-// declareGatewayWindow asks the gateway for its model list and records the
-// auto-min window against the owned bili instance. A gateway that cannot be
-// reached is a warning, never a deploy failure: compression still works with
-// bili's fallback window, and the BiliDeployOptions.GatewayURL default is the
-// same loopback the agents use.
+// fillWindowsFromTable stamps the local model table onto catalog entries the
+// gateway did not annotate. The gateway only reports a window when its own
+// config carries one; a provider registered by name alone comes back without
+// context_length, and reading "0" as "the truth" is what made the declaration
+// silently disappear. Returns how many entries were filled.
+func fillWindowsFromTable(models []ModelInfo) int {
+	filled := 0
+	for i := range models {
+		if models[i].MaxContext > 0 {
+			continue
+		}
+		name := models[i].Name
+		if name == "" {
+			name = models[i].ID
+		}
+		if spec, ok := modelspec.Lookup(name); ok && spec.Input > 0 {
+			models[i].MaxContext = spec.Input
+			filled++
+		}
+	}
+	return filled
+}
+
+// resolveBiliWindow is the one place a declared window is decided. override
+// (the --window flag) wins and skips the probe entirely; otherwise the gateway
+// catalog is filled from the local model table and the auto minimum is taken,
+// so a model added to the gateway without limits still resolves. A zero result
+// means nothing is known and the caller must warn instead of staying silent.
+func resolveBiliWindow(gatewayURL string, override int) (ctx int, source string, err error) {
+	if override > 0 {
+		return override, "flag", nil
+	}
+	models, err := fetchWindowModels(gatewayURL)
+	if err != nil {
+		return 0, "", err
+	}
+	filled := fillWindowsFromTable(models)
+	ctx, _, source = WindowFor("auto", models)
+	if ctx > 0 && filled > 0 && source == "auto-min" {
+		source = "auto-min+table"
+	}
+	return ctx, source, nil
+}
+
+// declareGatewayWindow records the resolved window against the owned bili
+// instance. A gateway that cannot be reached, or a model set with no known
+// window, is a warning, never a deploy failure: compression still works with
+// bili's fallback window. The warning names the flag that fixes it, because a
+// silently missing declaration is how this went wrong the first time.
 //
 // It reports whether the file changed; callers that only want the side effect
 // (and a printed line) can ignore the boolean.
-func declareGatewayWindow(configPath, gatewayURL string) bool {
+func declareGatewayWindow(configPath, gatewayURL string, override int) bool {
 	origin := UpstreamOrigin(gatewayURL)
 	if origin == "" {
 		return false
 	}
-	models, err := fetchWindowModels(gatewayURL)
+	ctx, source, err := resolveBiliWindow(gatewayURL, override)
 	if err != nil {
 		fmt.Fprintln(cliOut, i18n.Tf("bili.deploy.window_skipped", err))
 		return false
 	}
-	ctx, _, source := WindowFor("auto", models)
 	if ctx <= 0 {
 		fmt.Fprintln(cliOut, i18n.Tf("bili.deploy.window_unknown", origin))
 		return false
@@ -200,11 +244,10 @@ func refreshOwnWindow(gatewayURL string) (changed bool, ctx int, err error) {
 	if origin == "" {
 		return false, 0, nil
 	}
-	models, err := fetchWindowModels(gatewayURL)
+	ctx, _, err = resolveBiliWindow(gatewayURL, 0)
 	if err != nil {
 		return false, 0, fmt.Errorf(i18n.T("bili.deploy.window_skipped"), err)
 	}
-	ctx, _, _ = WindowFor("auto", models)
 	if ctx <= 0 {
 		return false, 0, fmt.Errorf(i18n.T("bili.deploy.window_unknown"), origin)
 	}

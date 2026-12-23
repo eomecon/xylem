@@ -186,12 +186,13 @@ func newRootCmd() *cobra.Command {
 	// the root's persistent --lang keeps working for every action.
 	var biliDryRun, biliPurge, biliOwn bool
 	var biliGateway string
+	var biliWindow int
 	biliCmd := &cobra.Command{
 		Use:   "bili [status|deploy|stop]",
 		Short: i18n.T("cmd.bili.short"),
 		Long:  i18n.T("cmd.bili.long"),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			opts := cli.BiliOptions{DryRun: biliDryRun, Purge: biliPurge, Own: biliOwn, GatewayURL: biliGateway}
+			opts := cli.BiliOptions{DryRun: biliDryRun, Purge: biliPurge, Own: biliOwn, GatewayURL: biliGateway, Window: biliWindow}
 			if code := cli.RunBili(args, opts); code != 0 {
 				os.Exit(code)
 			}
@@ -202,6 +203,7 @@ func newRootCmd() *cobra.Command {
 	biliCmd.Flags().BoolVar(&biliPurge, "purge", false, i18n.T("bili.stop.flag_purge"))
 	biliCmd.Flags().BoolVar(&biliOwn, "own", false, i18n.T("bili.deploy.flag_own"))
 	biliCmd.Flags().StringVar(&biliGateway, "gateway", cli.DefaultGatewayURL(), i18n.T("bili.deploy.flag_gateway"))
+	biliCmd.Flags().IntVar(&biliWindow, "window", 0, i18n.T("bili.deploy.flag_window"))
 	root.AddCommand(biliCmd)
 
 	{
