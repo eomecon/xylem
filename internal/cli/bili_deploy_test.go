@@ -1,0 +1,347 @@
+// SPDX-License-Identifier: MIT
+// AI-Generated: true
+
+package cli
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/eomecon/xylem/internal/i18n"
+)
+
+// isolateBiliHome points every path this slice writes at a temp directory and
+// simulates a machine with node and bili installed. It returns the temp root.
+func isolateBiliHome(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	t.Setenv("HOME", root)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, ".config"))
+	t.Setenv("PATH", "/usr/bin:/bin")
+
+	oldLook := lookPathFn
+	t.Cleanup(func() { lookPathFn = oldLook })
+	lookPathFn = func(name string) (string, error) {
+		switch name {
+		case "bili":
+			return filepath.Join(root, "bin", "bili"), nil
+		case "node":
+			return filepath.Join(root, "bin", "node"), nil
+		}
+		return oldLook(name)
+	}
+	return root
+}
+
+// captureOut swaps cliOut for the duration of one call.
+func captureOut(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	old := cliOut
+	cliOut = &buf
+	t.Cleanup(func() { cliOut = old })
+	return &buf
+}
+
+// recordCmds replaces runCmdFn with a recorder. The returned slice grows with
+// every command, joined as "name arg arg" for easy substring assertions.
+func recordCmds(t *testing.T) *[]string {
+	t.Helper()
+	var got []string
+	old := runCmdFn
+	t.Cleanup(func() { runCmdFn = old })
+	runCmdFn = func(name string, args ...string) (string, error) {
+		got = append(got, strings.Join(append([]string{name}, args...), " "))
+		return "", nil
+	}
+	return &got
+}
+
+// setLang pins the output language for one test and restores it afterwards.
+func setLang(t *testing.T, lang string) {
+	t.Helper()
+	old := i18n.Lang()
+	t.Cleanup(func() { i18n.SetLang(old) })
+	i18n.SetLang(lang)
+}
+
+// TestBiliDeployDryRunWritesNothing proves --dry-run is inert: no config file,
+// no unit, and not a single service-manager call.
+func TestBiliDeployDryRunWritesNothing(t *testing.T) {
+	root := isolateBiliHome(t)
+	useOrigins(t, "", "") // nothing listening: the deploy path is reached
+	setLang(t, "en")
+	cmds := recordCmds(t)
+	out := captureOut(t)
+
+	if err := deployBili(BiliDeployOptions{DryRun: true}); err != nil {
+		t.Fatalf("deployBili(dry-run) = %v", err)
+	}
+	if len(*cmds) != 0 {
+		t.Fatalf("dry-run ran commands: %v", *cmds)
+	}
+	if _, err := os.Stat(BiliConfigPath()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("dry-run created %s: err=%v", BiliConfigPath(), err)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".config", "billion-context")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("dry-run created the config directory")
+	}
+
+	text := out.String()
+	for _, want := range []string{"port 18790", "xylem-bili", BiliConfigPath()} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("dry-run output missing %q:\n%s", want, text)
+		}
+	}
+	// The preview has to carry the real platform body, not a placeholder: on
+	// Linux the unit is what gets enabled, on macOS the plist is what launchd
+	// bootstraps. Windows only prints a manual hint.
+	switch runtime.GOOS {
+	case "linux":
+		for _, want := range []string{"[Service]", "ExecStart=", "start -c xylem", "Restart=always", "WantedBy=default.target"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("unit preview missing %q:\n%s", want, text)
+			}
+		}
+	case "darwin":
+		for _, want := range []string{"com.xylem.bili", "<key>RunAtLoad</key>", "start"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("plist preview missing %q:\n%s", want, text)
+			}
+		}
+	}
+}
+
+// TestEnsureBiliConfigIdempotent proves an existing config is preserved
+// byte-for-byte: a hand-added compress tuning block must survive a redeploy.
+func TestEnsureBiliConfigIdempotent(t *testing.T) {
+	isolateBiliHome(t)
+	path := BiliConfigPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	custom := "{\n  \"port\": 18790,\n  \"compress\": {\"nudgeGrowthTokens\": 50000}\n}\n"
+	if err := os.WriteFile(path, []byte(custom), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, created, err := ensureBiliConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != path {
+		t.Fatalf("path = %q, want %q", got, path)
+	}
+	if created {
+		t.Fatalf("created = true for an existing file")
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body) != custom {
+		t.Fatalf("existing config changed:\n%s", body)
+	}
+}
+
+// TestEnsureBiliConfigCreates proves a missing config is written with the
+// fixed body and owner-only permissions.
+func TestEnsureBiliConfigCreates(t *testing.T) {
+	isolateBiliHome(t)
+
+	path, created, err := ensureBiliConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !created {
+		t.Fatalf("created = false for a missing file")
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body) != biliOwnConfigJSON {
+		t.Fatalf("body = %q", body)
+	}
+	if !strings.Contains(string(body), `"port": 18790`) {
+		t.Fatalf("body does not pin port 18790:\n%s", body)
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := st.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("mode = %o, want 600", perm)
+	}
+}
+
+// TestBiliDeployReusesSharedInstance proves a live 8787 short-circuits deploy:
+// exit 0 semantics, no config, no unit, no command.
+func TestBiliDeployReusesSharedInstance(t *testing.T) {
+	isolateBiliHome(t)
+	setLang(t, "en")
+	reuse := fakeBili(t, "0.1.219")
+	useOrigins(t, reuse.URL, "")
+	cmds := recordCmds(t)
+	out := captureOut(t)
+
+	if err := deployBili(BiliDeployOptions{}); err != nil {
+		t.Fatalf("deployBili = %v", err)
+	}
+	if len(*cmds) != 0 {
+		t.Fatalf("reuse ran commands: %v", *cmds)
+	}
+	if _, err := os.Stat(BiliConfigPath()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("reuse wrote the config: %v", err)
+	}
+	if _, err := os.Stat(biliServiceUnitPath()); err == nil && biliServiceUnitPath() != "" {
+		t.Fatalf("reuse wrote a unit file")
+	}
+	if !strings.Contains(out.String(), "reusing") {
+		t.Fatalf("reuse message missing:\n%s", out.String())
+	}
+}
+
+// TestBiliDeployWithoutRuntime proves the missing-runtime path writes nothing
+// and returns the Slice 1 hint.
+func TestBiliDeployWithoutRuntime(t *testing.T) {
+	isolateBiliHome(t)
+	useOrigins(t, "", "")
+	cmds := recordCmds(t)
+	out := captureOut(t)
+
+	oldLook := lookPathFn
+	lookPathFn = func(string) (string, error) { return "", errors.New("not found") }
+	t.Cleanup(func() { lookPathFn = oldLook })
+
+	setLang(t, "zh")
+	err := deployBili(BiliDeployOptions{})
+	if err == nil {
+		t.Fatalf("deployBili = nil without bili/node")
+	}
+	if !strings.Contains(err.Error(), biliHintNoBili) && !strings.Contains(err.Error(), biliHintNoNode) {
+		t.Fatalf("error %q does not carry the install hint", err)
+	}
+	if len(*cmds) != 0 {
+		t.Fatalf("missing runtime ran commands: %v", *cmds)
+	}
+	if _, statErr := os.Stat(BiliConfigPath()); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("missing runtime wrote the config: %v", statErr)
+	}
+	_ = out
+}
+
+// TestBiliDeployOwnOverridesReuse proves --own still deploys when the shared
+// instance is alive: the flag exists so a machine that already runs 8787 can
+// still get the dedicated window and config.
+func TestBiliDeployOwnOverridesReuse(t *testing.T) {
+	isolateBiliHome(t)
+	setLang(t, "en")
+	reuse := fakeBili(t, "0.1.219")
+	useOrigins(t, reuse.URL, "")
+	cmds := recordCmds(t)
+	out := captureOut(t)
+
+	oldWait := waitBiliOwnFn
+	waitBiliOwnFn = func(time.Duration) (string, bool) { return "0.1.219", true }
+	t.Cleanup(func() { waitBiliOwnFn = oldWait })
+
+	if err := deployBili(BiliDeployOptions{Own: true}); err != nil {
+		t.Fatalf("deployBili(--own) = %v", err)
+	}
+	if len(*cmds) == 0 {
+		t.Fatalf("--own ran no service command")
+	}
+	if _, err := os.Stat(BiliConfigPath()); err != nil {
+		t.Fatalf("--own did not write the config: %v", err)
+	}
+	if _, err := os.Stat(biliServiceUnitPath()); runtime.GOOS != "windows" && err != nil {
+		t.Fatalf("--own did not write the unit: %v", err)
+	}
+	if !strings.Contains(out.String(), "xylem-bili") {
+		t.Fatalf("--own output does not mention the owned service:\n%s", out.String())
+	}
+}
+
+// TestBiliServicePathEnvPutsNodeFirst proves the unit's PATH can find node even
+// when the caller's PATH does not (graphical logins often lack an nvm dir).
+func TestBiliServicePathEnvPutsNodeFirst(t *testing.T) {
+	root := isolateBiliHome(t)
+	t.Setenv("PATH", "/usr/bin:/bin")
+
+	got := biliServicePathEnv()
+	first := strings.Split(got, string(os.PathListSeparator))[0]
+	if first != filepath.Join(root, "bin") {
+		t.Fatalf("first PATH entry = %q, want the node/bili dir", first)
+	}
+	if !strings.Contains(got, "/usr/bin") {
+		t.Fatalf("caller PATH was dropped: %q", got)
+	}
+}
+
+// TestBiliStopOnlyNamesOwnService is the safety test for stop: every command
+// the platform layer builds must target xylem-bili and nothing else. It fails
+// loudly if a future edit ever points at the shared 8787 daemon.
+func TestBiliStopOnlyNamesOwnService(t *testing.T) {
+	isolateBiliHome(t)
+	setLang(t, "en")
+	cmds := recordCmds(t)
+	captureOut(t)
+
+	if err := stopBili(BiliStopOptions{}); err != nil {
+		t.Fatalf("stopBili = %v", err)
+	}
+	if len(*cmds) == 0 {
+		// Windows has no service manager and prints a hint instead.
+		if runtime.GOOS != "windows" {
+			t.Fatalf("stop produced no commands")
+		}
+		return
+	}
+	for _, c := range *cmds {
+		// Linux names the unit xylem-bili.service, macOS the agent
+		// com.xylem.bili; both carry "xylem", and neither allowed name does.
+		if !strings.Contains(c, "xylem") {
+			t.Fatalf("command %q does not identify the xylem-owned service", c)
+		}
+		for _, forbidden := range []string{"8787", "billion-context.service"} {
+			if strings.Contains(c, forbidden) {
+				t.Fatalf("command %q references %q", c, forbidden)
+			}
+		}
+	}
+}
+
+// TestBiliStopPurgeDryRunNamesNothingForbidden repeats the check on the purge
+// preview, which is the path most likely to grow an rm -rf by accident.
+func TestBiliStopPurgeDryRunNamesNothingForbidden(t *testing.T) {
+	isolateBiliHome(t)
+	setLang(t, "en")
+	cmds := recordCmds(t)
+	out := captureOut(t)
+
+	if err := stopBili(BiliStopOptions{Purge: true, DryRun: true}); err != nil {
+		t.Fatalf("stopBili(dry-run) = %v", err)
+	}
+	if len(*cmds) != 0 {
+		t.Fatalf("dry-run ran commands: %v", *cmds)
+	}
+	text := out.String()
+	for _, forbidden := range []string{"8787", "billion-context.service"} {
+		if strings.Contains(text, forbidden) {
+			t.Fatalf("dry-run output references %q:\n%s", forbidden, text)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	if !strings.Contains(text, "xylem") {
+		t.Fatalf("dry-run output does not name the xylem-owned service:\n%s", text)
+	}
+}
