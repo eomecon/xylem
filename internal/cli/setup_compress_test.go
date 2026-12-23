@@ -141,14 +141,16 @@ func TestSetupCompressRejectsUnknownValue(t *testing.T) {
 // TestSetupRealWriteKeepsSecret is the counterpart of the preview redaction:
 // the actual write must carry the real value, not the *** mask.
 func TestSetupRealWriteKeepsSecret(t *testing.T) {
-	_ = setupFixture(t)
+	gw := setupFixture(t)
 	home := os.Getenv("HOME")
 	setLang(t, "en")
 	useOrigins(t, "", "")
 
-	// A real run (no --dry-run) with --yes writes the file.
+	// A real run (no --dry-run) with --yes writes the file. --gateway points at
+	// the fixture server: the default loopback port is not listening on a CI
+	// runner, and RunSetup reads the model list before it writes anything.
 	stop := captureStdout(t)
-	code := RunSetup([]string{"--agent", "claude", "--model", "auto", "--token", "real-secret-123456", "--yes"})
+	code := RunSetup([]string{"--agent", "claude", "--model", "auto", "--gateway", gw, "--token", "real-secret-123456", "--yes"})
 	_ = stop()
 	if code != 0 {
 		t.Fatalf("RunSetup = %d", code)
