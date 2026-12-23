@@ -24,6 +24,9 @@ func isolateBiliHome(t *testing.T) string {
 	root := t.TempDir()
 	t.Setenv("HOME", root)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, ".config"))
+	// The window resolver reads the synced model table; point it at an empty
+	// directory so no test picks up the machine's own copy by accident.
+	t.Setenv("XYLEM_CLIENT_DIR", filepath.Join(root, "client"))
 	t.Setenv("PATH", "/usr/bin:/bin")
 
 	oldLook := lookPathFn

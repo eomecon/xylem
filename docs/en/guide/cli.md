@@ -222,10 +222,16 @@ The owned instance writes a window declaration into its own config:
 
 - `providers` keys are **upstream** URLs — the gateway — not bili's own port. Writing `:8787` / `:18790` matches
   no request, is a route miss, and the declaration is silently ignored.
-- `context` takes the smallest known window in the gateway's model list (the `auto` semantics), so no automatic
-  selection can overflow it. An entry the gateway reports without `context_length` is filled from the local model
-  table (`xylem models`), which is what makes this work for a provider registered by name alone. `--window N`
-  overrides both.
+- `context` is the smaller of two numbers: the smallest known window in the gateway's model list, and the model
+  table's own `auto` row (the line `xylem models` prints). Entries the gateway reports without `context_length`
+  are first filled from the local model table, so a provider registered by name alone still resolves. The
+  second term matters because a routable model that neither source knows (a gateway alias such as
+  `gemini-helium`) is excluded from the list minimum, which pushes that minimum **up**; the table's `auto` row
+  is the conservative statement of the bound, so taking the smaller value matches what `xylem models` shows.
+  `--window N` overrides both.
+- Routable models whose window cannot be resolved are not dropped silently: `deploy` lists them and says the
+  declared number is a lower bound that may be too high. Nothing can prove such a model satisfies any bound, so
+  it warns instead of pretending the bound is exact.
 - When no window can be resolved, `deploy` prints a warning naming `--window N` instead of skipping silently:
   bili would otherwise fall back to its own default and compression would trigger off-target.
 - **Reusing 8787 never writes the declaration**: that is another process's shared config, and changing it would

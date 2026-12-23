@@ -224,25 +224,77 @@ func fillWindowsFromTable(models []ModelInfo) int {
 	return filled
 }
 
+// autoTableWindow is the window the model table publishes for smart selection
+// itself — the same row `xylem models` prints as `auto`. It is the table's own
+// statement of a lower bound, and it is the source `resolveBiliWindow` must
+// agree with: the catalog minimum alone can be larger, because a routable model
+// whose window nothing knows (e.g. a gateway alias such as `gemini-helium`) is
+// skipped instead of pulling the minimum down.
+//
+// A missing row is not an error: the catalog minimum is then all there is.
+func autoTableWindow() (ctx int, ok bool) {
+	spec, found := modelspec.Lookup("auto")
+	if !found || spec.Input <= 0 {
+		return 0, false
+	}
+	return spec.Input, true
+}
+
 // resolveBiliWindow is the one place a declared window is decided. override
 // (the --window flag) wins and skips the probe entirely; otherwise the gateway
-// catalog is filled from the local model table and the auto minimum is taken,
-// so a model added to the gateway without limits still resolves. A zero result
-// means nothing is known and the caller must warn instead of staying silent.
-func resolveBiliWindow(gatewayURL string, override int) (ctx int, source string, err error) {
+// catalog is filled from the local model table and the auto lower bound is
+// taken as the minimum of
+//
+//   - every routable model whose window is known (catalog value, else table),
+//   - the table's own `auto` row, when it has one.
+//
+// The second term is what keeps this equal to the `auto` line `xylem models`
+// prints. Without it a routable model with no known window is silently dropped
+// from the minimum, which pushes the declared bound *up*: the alias could be
+// routed to that smaller model and the oversized declaration would turn "save
+// tokens" into "upstream 400".
+//
+// unresolved lists the routable models that stayed unknown after the table fill.
+// They cannot be shown to satisfy any bound, so the declared number is an upper
+// bound on the true lower bound; callers warn about them rather than dropping
+// them. A zero ctx means nothing at all is known.
+func resolveBiliWindow(gatewayURL string, override int) (ctx int, source string, unresolved []string, err error) {
 	if override > 0 {
-		return override, "flag", nil
+		return override, "flag", nil, nil
 	}
 	models, err := fetchWindowModels(gatewayURL)
 	if err != nil {
-		return 0, "", err
+		return 0, "", nil, err
 	}
 	filled := fillWindowsFromTable(models)
-	ctx, _, source = WindowFor("auto", models)
-	if ctx > 0 && filled > 0 && source == "auto-min" {
-		source = "auto-min+table"
+	for _, m := range models {
+		if m.MaxContext > 0 {
+			continue
+		}
+		name := m.Name
+		if name == "" {
+			name = m.ID
+		}
+		if name != "" && name != "auto" && name != AutoAlias {
+			unresolved = append(unresolved, name)
+		}
 	}
-	return ctx, source, nil
+
+	ctx, _, _ = WindowFor("auto", models)
+	catalog := ctx
+	auto, hasAuto := autoTableWindow()
+	if hasAuto && (ctx == 0 || auto < ctx) {
+		ctx = auto
+	}
+	switch {
+	case ctx == 0:
+		source = "unknown"
+	case filled > 0 || (hasAuto && ctx < catalog) || catalog == 0:
+		source = "auto-min+table"
+	default:
+		source = "auto-min"
+	}
+	return ctx, source, unresolved, nil
 }
 
 // declareGatewayWindow records the resolved window against the owned bili
@@ -258,7 +310,7 @@ func declareGatewayWindow(configPath, gatewayURL string, override int) bool {
 	if origin == "" {
 		return false
 	}
-	ctx, source, err := resolveBiliWindow(gatewayURL, override)
+	ctx, source, unresolved, err := resolveBiliWindow(gatewayURL, override)
 	if err != nil {
 		fmt.Fprintln(cliOut, i18n.Tf("bili.deploy.window_skipped", err))
 		return false
@@ -266,6 +318,9 @@ func declareGatewayWindow(configPath, gatewayURL string, override int) bool {
 	if ctx <= 0 {
 		fmt.Fprintln(cliOut, i18n.Tf("bili.deploy.window_unknown", origin))
 		return false
+	}
+	if len(unresolved) > 0 {
+		fmt.Fprintln(cliOut, i18n.Tf("bili.deploy.window_unresolved", strings.Join(unresolved, ", "), ctx))
 	}
 	changed, err := DeclareModelWindow(configPath, origin, AutoAlias, ctx, 0)
 	if err != nil {
@@ -303,7 +358,7 @@ func refreshOwnWindow(gatewayURL string) (changed bool, ctx int, err error) {
 	if origin == "" {
 		return false, 0, nil
 	}
-	ctx, _, err = resolveBiliWindow(gatewayURL, 0)
+	ctx, _, _, err = resolveBiliWindow(gatewayURL, 0)
 	if err != nil {
 		return false, 0, fmt.Errorf(i18n.T("bili.deploy.window_skipped"), err)
 	}

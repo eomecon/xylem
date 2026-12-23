@@ -256,6 +256,7 @@ func TestDeclareModelWindowKeepsCustomTopLevelKeys(t *testing.T) {
 // with the model list injected so nothing dials a gateway.
 func TestDeclareGatewayWindowWritesDeclaredEntry(t *testing.T) {
 	setLang(t, "en")
+	isolateBiliHome(t) // no local model table: the catalog min is the only source
 	path := writeGoldenConfig(t)
 	old := fetchWindowModels
 	t.Cleanup(func() { fetchWindowModels = old })
@@ -353,7 +354,7 @@ func TestResolveBiliWindowFallsBackToTable(t *testing.T) {
 		}, nil
 	}
 
-	ctx, source, err := resolveBiliWindow("http://127.0.0.1:10178", 0)
+	ctx, source, unresolved, err := resolveBiliWindow("http://127.0.0.1:10178", 0)
 	if err != nil {
 		t.Fatalf("err = %v", err)
 	}
@@ -362,6 +363,74 @@ func TestResolveBiliWindowFallsBackToTable(t *testing.T) {
 	}
 	if source != "auto-min+table" {
 		t.Fatalf("source = %q, want auto-min+table", source)
+	}
+	if len(unresolved) != 0 {
+		t.Fatalf("unresolved = %v, both models carry a table window", unresolved)
+	}
+}
+
+// TestResolveBiliWindowMatchesModelsAutoRow is the regression for the 1000000
+// defect. The gateway listed four entries and none carried context_length:
+// `auto`, `xylem-auto-1.1`, `doubao/deepseek-v4-1-flash-261017` (table 1M) and
+// `gemini/gemini-helium` (unknown to the table). Models() drops the two alias
+// rows, so the catalog minimum came out as the 1M model; the window the alias
+// should declare is the one `xylem models` prints for `auto`, 128000.
+func TestResolveBiliWindowMatchesModelsAutoRow(t *testing.T) {
+	withSavedTable(t, `{"version":2,"source":"test","models":[
+	  {"id":"auto","display":"Auto Route","input":128000,"output":16384},
+	  {"id":"deepseek-v4-1-flash-261017","input":1000000,"output":384000}]}`)
+	old := fetchWindowModels
+	t.Cleanup(func() { fetchWindowModels = old })
+	fetchWindowModels = func(string) ([]ModelInfo, error) {
+		// The two alias rows are what the gateway sends; Models() filters them,
+		// so the routable set is just the two real models, with no limits.
+		return []ModelInfo{
+			{Provider: "ha-gateway", Name: "doubao/deepseek-v4-1-flash-261017"},
+			{Provider: "ha-gateway", Name: "gemini/gemini-helium"},
+		}, nil
+	}
+
+	ctx, source, unresolved, err := resolveBiliWindow("http://127.0.0.1:10178", 0)
+	if err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	if ctx != 128000 {
+		t.Fatalf("ctx = %d, want 128000 (the table's auto row), not the 1M catalog minimum", ctx)
+	}
+	if source != "auto-min+table" {
+		t.Fatalf("source = %q, want auto-min+table", source)
+	}
+	// gemini-helium is routable but nothing knows its window: it must be named,
+	// not silently dropped, so the caller can say the bound may be too high.
+	if len(unresolved) != 1 || unresolved[0] != "gemini/gemini-helium" {
+		t.Fatalf("unresolved = %v, want [gemini/gemini-helium]", unresolved)
+	}
+}
+
+// TestResolveBiliWindowWithoutAutoRowIsConservative pins the fallback when the
+// table has no `auto` row: the known minimum still wins over an unknown model,
+// and that unknown model is reported rather than assumed satisfiable.
+func TestResolveBiliWindowWithoutAutoRowIsConservative(t *testing.T) {
+	withSavedTable(t, `{"version":2,"source":"test","models":[
+	  {"id":"known-model","input":131072,"output":8192}]}`)
+	old := fetchWindowModels
+	t.Cleanup(func() { fetchWindowModels = old })
+	fetchWindowModels = func(string) ([]ModelInfo, error) {
+		return []ModelInfo{
+			{Provider: "p", Name: "known-model"},
+			{Provider: "p", Name: "gateway-only-alias"},
+		}, nil
+	}
+
+	ctx, source, unresolved, err := resolveBiliWindow("http://127.0.0.1:10178", 0)
+	if err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	if ctx != 131072 || source != "auto-min+table" {
+		t.Fatalf("got ctx=%d source=%s, want 131072/auto-min+table", ctx, source)
+	}
+	if len(unresolved) != 1 || unresolved[0] != "gateway-only-alias" {
+		t.Fatalf("unresolved = %v", unresolved)
 	}
 }
 
