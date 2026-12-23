@@ -13,14 +13,18 @@
 ## [未发布]
 
 ### 新增
+- **`xylem bili status|deploy|stop`**：上下文压缩（billion-context，命令 `bili`）的探测、部署与停止。`status` 只读探测 `127.0.0.1:8787`（共享实例）与 `127.0.0.1:18790`（xylem 自建），报 `reuse`/`own`/`absent` 加版本。`deploy` 在共享实例已在运行时直接复用、不写任何文件；否则用独立配置 `~/.config/billion-context/xylem.json` 在 18790 注册 `xylem-bili`（Linux `systemd --user`、macOS launchd、Windows 只打印手动命令），并在自建实例的配置里声明 `providers["http://127.0.0.1:10178"].models["xylem-auto-1.1"].context`（取自动选型下最小的已知窗口）。`stop` 只停 `xylem-bili`，绝不触碰 8787 的共享实例。`deploy` 与 `stop` 都支持 `--dry-run`（只打印不执行）；`deploy --own` 强制部署自建实例；`stop --purge` 额外删除单元文件与自建配置。
+- **`xylem tui` 新增「上下文压缩」阶段**：选完模型后显示 bili 是否已部署（`已复用 8787` / `已自建 18790` / `未部署`，带版本与 endpoint），已部署即让本次写入走压缩链路；未部署且有 `node` + `bili` 时可按 `d` 触发 `xylem bili deploy --own` 并重新探测，否则只提示并直连。自建实例在跑时还会顺带刷新窗口声明，结果以 `window: declared …` / `window: unchanged` / 一行 warn 显示，失败不阻断继续。
+- **`xylem setup --compress off|auto`**：默认 `off`，与以前完全一致；`auto` 在探测到已部署的压缩代理时把写入给 Agent 的 base URL 换成 `/bili/` 前缀，探测不到就按直连写入并提示。
+
+### 变更
+- **`setup --dry-run` 预览对凭据值脱敏**（安全）：预览会把目标配置整份打印，其中可能包含上次写入的 `ANTHROPIC_AUTH_TOKEN` / `api_key` 等明文。现在键名像凭据的字段（`*token`、`*_key`、`*secret`、`*password`、`authorization` 等，忽略大小写与 `-`/`_`）的值一律替换为 `***`，并在末尾说明隐藏了几处；长度不足 6 的值（如 `key: "on"`）保持原样，`Authorization: Bearer <token>` 只遮 token 保留 scheme。**只影响预览，实际写入保留原值。**
 - **部署只有一条路径 `make deploy`**：读 `deploy/env/<env>.env` → 构建 → 打 `<version>` 与 `stable` 两个 tag → `compose up -d` → 等 `/health` → 核三条铁律 → 成功把本次镜像写进 `<XYLEM_HOME>/.last-good`，任一步失败自动用 `.last-good` 回滚并说明原因。`FRESH=1` 供首次安装跳过回滚，`SKIP_BUILD=1` 供排障，路径与校验都不变。`make stable-docker` / `make dev-docker` 保留为旧名字，内部走同一条路径。
 - **一份清单 `deploy/env/prod.env` 与 `deploy/env/dev.env`**：写死 `HOST_UID`、`HOST_GID`、`XYLEM_PORT`、`XYLEM_HOME`、`XYLEM_IMAGE`、`COMPOSE_PROJECT_NAME`（prod 1001/1001/10178/`/data/xylem/prod`/`xylem-gateway:stable`/`xylem-gateway`，dev 1001/1001/10179/`/data/xylem/dev`/`xylem-gateway:dev`/`xylem-verify`）。compose 与 Makefile 都从这里取，缺一项就失败。新增 `make bootstrap-dirs` 一次性建目录并设属主。
 - **启动即校验三条铁律**：容器 entrypoint 校验挂载目录属主等于 `HOST_UID`、容器内 `xylem version` 等于构建时写入的版本，不满足就打印两者的 uid/版本并退出；`make deploy` 另外校验端口占用者的 compose project 属于本环境，以及容器内版本 == 版本 tag == `xylem.version` label、`xylem.git-sha` label == 构建时的 HEAD。
 - **客户端与服务端分成两个数据根**：`ClientDir()` 默认 `~/.xylem/tui`（`XYLEM_CLIENT_DIR` 覆盖，旧的 `XYLEM_CONFIG_DIR` 只作用于它），放 `credentials.json`、`tui-gateway`、`agent.yaml`、`models.json`；`ServerDir()` 取部署清单的 `XYLEM_HOME`（`XYLEM_SERVER_DIR` 可覆盖），放 `config.json`、`stats.jsonl`、`cooldown.json`、`auth_tokens.json`。客户端目录不可写不影响服务端；服务端目录不可写时只读命令照常能跑。
 - **`xylem migrate-data [--apply]`**：默认 dry-run，打印 源 → 目标 → 动作 对照表；`--apply` 才动磁盘。同名文件不覆盖，`trajectory.jsonl`、`config.json.bak-*` 等遗留文件只列出。幂等，可重复跑。
 - **旧布局仍可读**：新位置没有时回退读 `~/.xylem` 根下的旧文件（只读），写入只写新位置；启动时打一行提示运行 `xylem migrate-data`。
-
-### 变更
 - **正式数据不再挂在别人 home 下**：prod 用 `/data/xylem/prod`，dev 用 `/data/xylem/dev`；`make dev` / `make tui` / `make status` / `make stable` 都跟着改，端口仍在 10179 / 10178。
 - **`xylem gateway` / `xylem docker` 标为开发机自用**：`--help`、`cmd.long` 与 `docs/guide/cli.md` 写明正式部署用 `make deploy`；两个命令本身仍按宿主 uid 与 `XYLEM_HOME`/`XYLEM_PORT` 工作。
 - **镜像版本号写对**：Dockerfile 的 `-ldflags` 指向 `internal/version.Version`（原来指向不存在的符号），容器内 `xylem version` 与 tag 版本一致。

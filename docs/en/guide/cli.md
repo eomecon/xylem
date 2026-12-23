@@ -104,6 +104,10 @@ When `--gateway` was never given and nothing is remembered, the address is `XYLE
 
 Startup prints one line with the address in use. If the connection fails, the address box accepts typing and paste. Newlines in a paste are removed and do not connect by themselves; press Enter. Enter on an empty field still uses the default address and does not store it. The record changes only when a new valid address is confirmed. A failed connection does not erase the last valid address already remembered. For example, `http://192.168.1.10:10178`, or `xylem tui --gateway http://host:10178`.
 
+After an agent and a model are picked there is one more "context compression" stage that only shows whether
+billion-context is deployed on this machine and, based on that, decides whether this write goes through
+compression or direct; see [Context compression (billion-context)](#context-compression-billion-context).
+
 ## setup
 
 | Flag | Description |
@@ -112,8 +116,9 @@ Startup prints one line with the address in use. If the connection fails, the ad
 | `--model` | `auto`, a model name, or `provider:model` |
 | `--gateway` | Gateway address, `http://127.0.0.1:10178` by default |
 | `--token` | Device token; defaults to `XYLEM_TOKEN` / `XYLEM_API_KEY` / `~/.xylem/tui/credentials.json`, and falls back to device login when none is found |
-| `--dry-run` | Print only what would be written |
+| `--dry-run` | Print only what would be written; credential values are masked as `***` |
 | `--yes` | Do not ask for confirmation |
+| `--compress` | `off` (default) or `auto`; `auto` switches to the compression chain when a deployed proxy is detected |
 
 Where it writes:
 
@@ -128,6 +133,110 @@ Where it writes:
 Both back up the existing file as `*.bak-<timestamp>` before writing. After writing the Codex config, if the
 app-server started before that modification time, it gets a SIGTERM so it restarts (otherwise the TUI reads a stale
 provider list).
+
+**`--compress off|auto`** (`off` by default, identical to before): `auto` first probes the context-compression
+proxy (see the next section). When one is deployed, the base URL written to the agent goes through the
+compression chain; when none is found it writes the direct gateway and prints one line. The `--dry-run` preview
+gains a line saying which of the two this run uses.
+
+## Context compression (billion-context)
+
+Context compression comes from an external runtime,
+[billion-context](https://github.com/ranxianglei/billion-context) (command name `bili`). It is
+**not built into the xylem binary and not deployed at gateway startup**. It is only probed and deployed as an
+external process from `xylem tui` and `xylem bili`.
+
+Why it runs here: compression happens **before gateway routing**. The agent's base URL points at bili's
+`/bili/` prefix, shaped like `http://127.0.0.1:8787/bili/http://127.0.0.1:10178`; bili forwards the compressed
+request to the gateway. Vendor credentials still go only to the gateway, and bili neither parses nor replaces
+them.
+
+### The new `xylem tui` stage
+
+After the model is picked there is one more stage, "context compression". It **only shows the probe result**; it
+does not let you switch compression on or off:
+
+| Display | Meaning | What happens next |
+|---|---|---|
+| `reusing 8787` + version + endpoint | a shared bili instance already runs on this machine (`127.0.0.1:8787`) | this write goes through compression |
+| `own 18790` + version + endpoint | the xylem-owned instance (`127.0.0.1:18790`) is running | this write goes through compression |
+| `not deployed` | neither port has an instance | direct; if `bili` and `node` are both on PATH, `d deploy` appears at the bottom, and pressing `d` runs `xylem bili deploy --own` and re-probes afterwards |
+
+`Enter` continues (compression or direct, per the probe result); `Esc` also continues and explicitly takes the
+direct path. When the runtime is missing it only hints and offers no deploy action. Any probe failure (timeout,
+port unreachable) counts as `not deployed` and never blocks the UI.
+
+**Design constraint: `tui-gateway` only ever holds the direct address.** The proxy address is derived once, by
+`ProxyGatewayURL`, when the agent config is written; it is never persisted to `tui-gateway` and never used for the
+`Health()` / `Models()` probe. The next `xylem tui` still connects to the gateway itself, not to bili. Think
+before changing this: once the proxy address is in the record, falling back to direct means editing the file by
+hand.
+
+### `xylem bili status|deploy|stop`
+
+```bash
+xylem bili status                      # read-only: prints mode (reuse/own/absent), origin, version
+xylem bili deploy [--dry-run] [--own] [--gateway URL]
+xylem bili stop [--dry-run] [--purge]
+```
+
+- `status`: probes only; starts nothing, stops nothing, writes no file. The probe order is the shared instance
+  `127.0.0.1:8787` → the xylem-owned instance `127.0.0.1:18790` → `absent`.
+- `deploy`: probes 8787 first; **as soon as the shared instance is running it just reports "reusing" and exits 0,
+  writing no file and touching no service**. Only with no shared instance does it write the owned instance's
+  config and register the service (below). `--own` skips the 8787 probe and forces the owned 18790 instance, for a
+  machine that already runs the shared one but still wants a separate config. `--gateway` sets the gateway the
+  agent connects to; its origin becomes the key of the window declaration. It defaults to `XYLEM_GATEWAY_URL`,
+  otherwise `http://127.0.0.1:10178`.
+- `stop`: stops only the xylem-owned `xylem-bili` service (Linux `systemctl --user stop` + `disable`; macOS
+  `launchctl bootout`). **No start/stop command ever points at 8787 or `billion-context.service`.** `--purge`
+  additionally removes the unit file and the owned instance's config.
+- `--dry-run`: supported by `deploy` and `stop`. It prints the file contents that would be written and the
+  commands that would run, without writing or executing anything. `status` is read-only already, and passing it
+  writes nothing either.
+
+**State-changing commands**: `deploy` (without `--dry-run`) and `stop` (without `--dry-run`) write files, register
+a service, and start or stop a process.
+
+### Where the owned instance lives
+
+| Platform | Service | Config file |
+|---|---|---|
+| Linux | `systemd --user` unit `xylem-bili` (`~/.config/systemd/user/xylem-bili.service`) | `~/.config/billion-context/xylem.json` (port 18790) |
+| macOS | `~/Library/LaunchAgents/com.xylem.bili.plist` | same |
+| Windows | **no automatic deploy**; prints manual commands and exits with code 1 | same |
+
+The unit's `ExecStart` is the absolute path of the `bili` it found plus `start -c xylem`; `Environment=PATH`
+carries only `dir(node)`, `dir(bili)` and `/usr/local/bin:/usr/bin:/bin`, and **never inherits the caller's whole
+PATH** — otherwise an nvm version switch breaks the unit.
+
+The owned instance writes a window declaration into its own config:
+
+```json
+{ "providers": { "http://127.0.0.1:10178": { "models": { "xylem-auto-1.1": { "context": 131072 } } } } }
+```
+
+- `providers` keys are **upstream** URLs — the gateway — not bili's own port. Writing `:8787` / `:18790` matches
+  no request, is a route miss, and the declaration is silently ignored.
+- `context` takes the smallest known window in the gateway's model list (the `auto` semantics), so no automatic
+  selection can overflow it.
+- **Reusing 8787 never writes the declaration**: that is another process's shared config, and changing it would
+  affect sessions beyond the user's own.
+
+### How other agents attach
+
+xylem only manages its own five agents (Claude Code / Codex CLI / OpenCode / omp / Hermes Agent), by rewriting
+their base URL. Other agents attach in one of two ways, both through bili's own capability or by hand; xylem does
+not do them:
+
+1. **Those that can change their base URL** (OpenAI / Anthropic compatible clients): point the base URL at
+   `http://127.0.0.1:8787/bili/<original upstream URL>`, with the full absolute URL embedded in the prefix.
+2. **Those that cannot** (some IDE-class clients): use bili's launcher (`bili <client>`), which sets
+   `HTTPS_PROXY` and makes the client trust bili's CA (Linux/macOS:
+   `~/.local/share/billion-context/ca/root-ca.pem`). In this mode only hosts listed in `mitm.domains` get
+   compressed; everything else is blind-tunnelled.
+
+General mechanics and per-client details live in bili's own docs; xylem only covers the five above.
 
 ## models
 
