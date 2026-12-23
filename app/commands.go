@@ -180,6 +180,30 @@ func newRootCmd() *cobra.Command {
 		},
 	})
 
+	// `bili` reports — and on request deploys — the billion-context proxy.
+	// deploy reuses a running shared instance instead of writing anything, and
+	// stop only ever targets the xylem-owned service. The flags live here so
+	// the root's persistent --lang keeps working for every action.
+	var biliDryRun, biliPurge, biliOwn bool
+	var biliGateway string
+	biliCmd := &cobra.Command{
+		Use:   "bili [status|deploy|stop]",
+		Short: i18n.T("cmd.bili.short"),
+		Long:  i18n.T("cmd.bili.long"),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			opts := cli.BiliOptions{DryRun: biliDryRun, Purge: biliPurge, Own: biliOwn, GatewayURL: biliGateway}
+			if code := cli.RunBili(args, opts); code != 0 {
+				os.Exit(code)
+			}
+			return nil
+		},
+	}
+	biliCmd.Flags().BoolVar(&biliDryRun, "dry-run", false, i18n.T("bili.deploy.flag_dry"))
+	biliCmd.Flags().BoolVar(&biliPurge, "purge", false, i18n.T("bili.stop.flag_purge"))
+	biliCmd.Flags().BoolVar(&biliOwn, "own", false, i18n.T("bili.deploy.flag_own"))
+	biliCmd.Flags().StringVar(&biliGateway, "gateway", cli.DefaultGatewayURL(), i18n.T("bili.deploy.flag_gateway"))
+	root.AddCommand(biliCmd)
+
 	{
 		var installID string
 		var dryRun bool
@@ -354,6 +378,7 @@ func refreshCommands(root *cobra.Command) {
 		"tui":     "cmd.tui.short",
 		"setup":   "cmd.setup.short",
 		"status":  "cmd.status.short",
+		"bili":    "cmd.bili.short",
 		"agents":  "cmd.agents.short",
 		"agent":   "cmd.agent.short",
 		"models":  "cmd.models.short",
@@ -366,6 +391,7 @@ func refreshCommands(root *cobra.Command) {
 		"upgrade": "cmd.update.long",
 		"update":  "cmd.update.long",
 		"tui":     "cmd.tui.long",
+		"bili":    "cmd.bili.long",
 	}
 	var walk func(*cobra.Command)
 	walk = func(c *cobra.Command) {

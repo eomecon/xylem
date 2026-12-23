@@ -110,6 +110,7 @@ func RunSetup(args []string) int {
 	fs.StringVar(key, "key", "", "deprecated alias of --token")
 	dry := fs.Bool("dry-run", false, i18n.T("setup.flag_dry"))
 	yes := fs.Bool("yes", false, i18n.T("setup.flag_yes"))
+	compress := fs.String("compress", "off", i18n.T("setup.flag_compress"))
 	_ = fs.Parse(args)
 
 	if strings.TrimSpace(*agent) == "" {
@@ -118,6 +119,25 @@ func RunSetup(args []string) int {
 			return 1
 		}
 		return 0
+	}
+
+	// The compression choice is resolved before anything is dialled: it only
+	// rewrites which base URL the agents receive, and `off` keeps the old path
+	// byte-for-byte.
+	agentGateway := *gatewayURL
+	switch strings.ToLower(strings.TrimSpace(*compress)) {
+	case "", "off":
+	case "auto":
+		st := ProbeCompress()
+		if st.Enabled() {
+			agentGateway = ProxyGatewayURL(st, *gatewayURL)
+			fmt.Printf(i18n.Tf("setup.compress_via")+"\n", st.Mode, st.Origin, agentGateway)
+		} else {
+			fmt.Fprintln(os.Stderr, i18n.T("setup.compress_absent"))
+		}
+	default:
+		fmt.Fprintln(os.Stderr, i18n.Tf("setup.compress_bad", *compress))
+		return 2
 	}
 
 	resolvedKey := *key
@@ -163,7 +183,7 @@ func RunSetup(args []string) int {
 		}
 	}
 
-	opts := ApplyOptions{GatewayURL: *gatewayURL, APIKey: resolvedKey, Model: *modelName, MaxContext: winCtx, MaxOutput: winOut, DryRun: true}
+	opts := ApplyOptions{GatewayURL: agentGateway, APIKey: resolvedKey, Model: *modelName, MaxContext: winCtx, MaxOutput: winOut, DryRun: true}
 	exit := 0
 	for _, id := range strings.Split(*agent, ",") {
 		id = strings.TrimSpace(id)
@@ -188,7 +208,13 @@ func RunSetup(args []string) int {
 		}
 		if *dry {
 			fmt.Println(i18n.T("setup.preview_start"))
-			fmt.Print(res.Content)
+			// The preview is pasted into issues and chats, so credential values
+			// are masked here. The real write below keeps the original bytes.
+			out, n := RedactSecrets(res.Content)
+			fmt.Print(out)
+			if n > 0 {
+				fmt.Println(i18n.Tf("setup.preview_redacted", n))
+			}
 			fmt.Println(i18n.T("setup.preview_end"))
 			continue
 		}

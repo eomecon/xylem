@@ -57,6 +57,50 @@ Claude Code 也只会按默认窗口算。`xylem setup --agent claude` 会自动
 **请求 401**：客户端没带设备 token。检查 `Authorization: Bearer <token>` 或 `X-Api-Key`，
 token 来自 `xylem login`（`~/.xylem/credentials.json`）；本机 / 私网地址默认放行。
 
+## 压缩没生效 / 首 token 变慢
+
+**先确认请求到底走没走 bili**
+
+```bash
+curl -s 127.0.0.1:8787/__bili/health     # 共享实例活着才有响应；自建实例把端口换成 18790
+curl -s 127.0.0.1:8787/__bili/stats      # 看有没有请求经过
+```
+
+`/__bili/stats` 里 `blindTunnels` 不为 0 说明有流量但是**盲隧道**（bili 只转发、不压缩）。这种情况通常是：
+上游不在 `mitm.domains` 白名单里（MITM 模式），或者客户端其实没指向 `/bili/` 前缀，而是直连了网关。
+另外看一眼 Agent 配置里的 base URL：开了压缩时它应形如
+`http://127.0.0.1:8787/bili/http://127.0.0.1:10178`，没开则是 `http://127.0.0.1:10178`。
+
+**日志里的 `[route]` route-miss 警告**
+
+`providers` 的键是**上游** URL，不是 bili 自己的端口。让 Agent 走
+`<bili>/bili/http://127.0.0.1:10178/v1` 时，请求的上游是网关，所以窗口声明必须写在
+`providers["http://127.0.0.1:10178"]` 下；写成 `:8787` / `:18790` 匹配不到任何请求，
+声明被静默忽略，bili 只能按兜底窗口运行并打 `[route]` route-miss 警告。
+键的匹配规则（最长前缀、`key + "/"` 边界）见 billion-context 自己的
+`docs/configuration.md` 的 Providers 一节。
+
+**8787 / 18790 / 10178 是哪个**
+
+| 端口 | 归属 |
+|---|---|
+| `8787` | 本机**共享**的 bili 用户区守护，可能是别人启动的，xylem 只读探测、复用，绝不改它的配置 |
+| `18790` | `xylem bili deploy` 起的 **xylem 自建**实例，配置在 `~/.config/billion-context/xylem.json` |
+| `10178` | xylem 网关本身，与压缩无关 |
+
+`xylem bili status` 一眼能看出现在是哪种：`mode: reuse`（8787 共享）/ `mode: own`（18790 自建）/
+`mode: absent`（都没有）。`origin` 给出实际端点，`version` 是 bili 版本。
+
+**回退到直连**
+
+```bash
+xylem setup --agent claude         # 不带 --compress，默认直连；按需对每个 Agent 跑一次
+xylem bili stop                    # 只停 xylem 自建的 xylem-bili，绝不动 8787 的共享实例
+xylem bili stop --purge            # 同时删掉单元文件与自建实例的配置
+```
+
+`stop` 会改机器状态。只想让某个 Agent 先回直连、保留实例继续给别的 Agent 用，就只跑 `xylem setup --agent <id>`。
+
 ## 其它
 
 **统计页数字不增长**：确认请求打到的是当前进程的端口；统计追加到 `~/.xylem/stats.jsonl`，重启后从该文件恢复。

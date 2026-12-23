@@ -14,12 +14,13 @@ xylem login [--gateway URL]              设备码登录：浏览器确认后 to
 xylem agent init [--gateway URL] [--model M] [--force] [--timeout 5m] [--no-browser]
                                          superagent 装机：设备码登录后写 ~/.xylem/tui/agent.yaml（只含网关地址 + 令牌）
 xylem migrate-data [--apply]             把旧 ~/.xylem 的文件分拣到客户端/服务端两个根（默认 dry-run）
-xylem tui [--gateway URL]                交互式：选 Agent → 选模型 → 预览并写入（无 token 时自动登录；--gateway 指定一次会记住，地址框可以粘贴）
+xylem tui [--gateway URL]                交互式：选 Agent → 选模型 → 上下文压缩 → 预览并写入（无 token 时自动登录；--gateway 指定一次会记住，地址框可以粘贴）
 xylem status                             网关状态、可用模型、各 Agent 当前配置
 xylem agents                             支持的 Agent 与安装检测结果
+xylem bili [status|deploy|stop]          上下文压缩（billion-context）的探测 / 部署 / 停止（不内置进二进制）
 xylem setup --agent claude,codex \
             --model auto|provider:model \
-            [--gateway URL] [--token TOKEN] [--dry-run] [--yes]
+            [--gateway URL] [--token TOKEN] [--dry-run] [--yes] [--compress auto|off]
 xylem lang [zh|en]                       查看 / 设置界面语言
 xylem version [--check|--no-check]       打印版本；--check 只检查，不升级也不重启
 xylem update [gateway] [2.10.2|v2.10.2]  升级二进制。gateway 和版本号可以任意顺序
@@ -102,6 +103,8 @@ created_at: 2026-12-10T00:10:30Z
 
 启动时打印一行正在使用的地址。连接失败时地址框可以输入，也可以粘贴；粘贴里的换行会去掉，不会因此自动连接，仍要按回车。空输入回车还是连默认地址，不把默认地址写入记录。确认了一个新的合法地址才会改记录；连接失败不会抹掉上一次已经记住的合法地址。例如 `http://192.168.1.10:10178`，或直接 `xylem tui --gateway http://host:10178`。
 
+选完 Agent 与模型后还有一个「上下文压缩」阶段，只显示本机是否已部署 billion-context，并根据结果决定这次写入走压缩还是直连；详见[上下文压缩（billion-context）](#上下文压缩billion-context)。
+
 ## setup
 
 | 参数 | 说明 |
@@ -110,8 +113,9 @@ created_at: 2026-12-10T00:10:30Z
 | `--model` | `auto`、模型名或 `provider:model` |
 | `--gateway` | 网关地址，默认 `http://127.0.0.1:10178` |
 | `--token` | 设备 token；缺省读 `XYLEM_TOKEN` / `XYLEM_API_KEY` / `~/.xylem/tui/credentials.json`，都没有时自动走设备登录 |
-| `--dry-run` | 只打印将要写入的内容 |
+| `--dry-run` | 只打印将要写入的内容；凭据值会脱敏成 `***` |
 | `--yes` | 不询问确认 |
+| `--compress` | `off`（默认）或 `auto`；`auto` 探测到已部署的压缩代理时改走压缩链路 |
 
 写入位置：
 
@@ -125,6 +129,94 @@ created_at: 2026-12-10T00:10:30Z
 
 两者写入前都会备份为 `*.bak-<时间戳>`。写入 Codex 配置后，若检测到 app-server 早于配置修改时间，
 会先 SIGTERM 让其重启（否则 TUI 读到的是旧 provider 列表）。
+
+**`--compress off|auto`**（默认 `off`，行为与以前完全一致）：`auto` 会先探测上下文压缩代理
+（见下一节），探到已部署就把写入给 Agent 的 base URL 换成压缩链路，探测不到就按直连写入并打一行提示。
+`--dry-run` 预览里会多一行，写明这次走的是压缩还是直连。
+
+## 上下文压缩（billion-context）
+
+上下文压缩由外部运行时 [billion-context](https://github.com/ranxianglei/billion-context)（命令名 `bili`）提供，
+**不内置进 xylem 二进制，也不在网关启动时部署**。它只在 `xylem tui` 与 `xylem bili` 里以外部进程方式
+探测和部署。
+
+为什么放在这里做：压缩发生在**网关路由之前**。Agent 的 base URL 指向 bili 的 `/bili/` 前缀，
+形如 `http://127.0.0.1:8787/bili/http://127.0.0.1:10178`，bili 把压缩后的请求转给网关；
+厂商凭据仍然只交给网关，bili 不解析也不替换它。
+
+### `xylem tui` 的新阶段
+
+选完模型后会多一个「上下文压缩」阶段，它**只显示探测结果**，不让你选开或关：
+
+| 显示 | 含义 | 接下来的行为 |
+|---|---|---|
+| `已复用 8787` + 版本 + endpoint | 本机已有共享 bili 实例（`127.0.0.1:8787`） | 本次写入走压缩 |
+| `已自建 18790` + 版本 + endpoint | xylem 自管的实例（`127.0.0.1:18790`）在跑 | 本次写入走压缩 |
+| `未部署` | 两个端口都没有实例 | 直连；若 `bili` 与 `node` 都在 PATH 上，底部出现 `d 部署`，按 `d` 会执行 `xylem bili deploy --own`，回来后重新探测 |
+
+`Enter` 继续（直连或压缩按探测结果决定），`Esc` 也继续并明确走直连。运行时缺失时只提示、不提供部署动作。
+任何探测失败（超时、端口不通）都按 `未部署` 处理，不会卡住界面。
+
+**设计约束：`tui-gateway` 里永远只记直连地址。** 代理地址只在写入 Agent 配置时由
+`ProxyGatewayURL` 派生一次，绝不落盘到 `tui-gateway`，也不参与 `Health()` / `Models()` 探测。
+下一次 `xylem tui` 仍然连网关本身，而不是连 bili。改这条之前先想清楚：一旦把代理地址写进记录，
+再想从压缩回退直连就要手改文件。
+
+### `xylem bili status|deploy|stop`
+
+```bash
+xylem bili status                      # 只读：打印 mode（reuse/own/absent）、origin、version
+xylem bili deploy [--dry-run] [--own] [--gateway URL]
+xylem bili stop [--dry-run] [--purge]
+```
+
+- `status`：只探测，不启动、不停止、不写文件。探测顺序是共享实例 `127.0.0.1:8787` → xylem 自管实例
+  `127.0.0.1:18790` → `absent`。
+- `deploy`：先探测 8787；**只要共享实例在跑就直接报「复用」并退出 0，不写任何文件、不启停任何东西**。
+  没有共享实例时才写自建实例的配置并注册服务（见下）。`--own` 跳过 8787 探测，强制部署自建的 18790 实例，
+  用来在共享实例存在的机器上仍要一份独立配置的场景。`--gateway` 指定 Agent 要连的网关，其 origin 会成为
+  窗口声明的 key；默认取 `XYLEM_GATEWAY_URL`，否则 `http://127.0.0.1:10178`。
+- `stop`：只停 xylem 自管的 `xylem-bili` 服务（Linux `systemctl --user stop` + `disable`；macOS `launchctl bootout`）。
+  **绝不出现指向 8787 或 `billion-context.service` 的启停命令。** `--purge` 额外删除单元文件与自建实例的配置。
+- `--dry-run`：`deploy` 与 `stop` 支持。只打印将要写入的文件内容与将要执行的命令，不落盘、不执行。
+  `status` 本身只读，带上它也不会有任何写入。
+
+**会改状态的命令**：`deploy`（无 `--dry-run`）与 `stop`（无 `--dry-run`）会写文件、注册服务、启停进程。
+
+### 自建实例的落点
+
+| 平台 | 服务 | 配置文件 |
+|---|---|---|
+| Linux | `systemd --user` 单元 `xylem-bili`（`~/.config/systemd/user/xylem-bili.service`） | `~/.config/billion-context/xylem.json`（端口 18790） |
+| macOS | `~/Library/LaunchAgents/com.xylem.bili.plist` | 同上 |
+| Windows | **不自动部署**，只打印手动命令并以退出码 1 结束 | 同上 |
+
+单元里的 `ExecStart` 是找到的 `bili` 绝对路径加 `start -c xylem`；`Environment=PATH` 只放
+`dir(node)`、`dir(bili)` 与 `/usr/local/bin:/usr/bin:/bin`，**不收编调用者的整条 PATH**——否则 nvm 换版本后单元即废。
+
+自建实例会往自己的配置里写窗口声明：
+
+```json
+{ "providers": { "http://127.0.0.1:10178": { "models": { "xylem-auto-1.1": { "context": 131072 } } } } }
+```
+
+- `providers` 的键是**上游** URL，也就是网关，不是 bili 自己的端口。写成 `:8787` / `:18790` 会匹配不到任何请求，
+  属于 route-miss，声明静默失效。
+- `context` 取网关模型列表里最小的已知窗口（`auto` 语义），所以任何自动选型都不会超窗。
+- **复用 8787 时一律不写声明**：那是别的进程的共享配置，改它会影响到使用者之外的会话。
+
+### 其他 Agent 怎么接
+
+xylem 只接管它自己的 5 个 Agent（Claude Code / Codex CLI / OpenCode / omp / Hermes Agent），方式是改写它们的
+base URL。其他 Agent 有两种接入方式，都由 bili 自带能力或用户手动完成，xylem 不做：
+
+1. **能改 base URL 的**（OpenAI / Anthropic 兼容客户端）：把 base URL 指向
+   `http://127.0.0.1:8787/bili/<原来的上游 URL>`，前缀里嵌完整绝对 URL。
+2. **不能改 base URL 的**（部分 IDE 类客户端）：用 bili 的 launcher（`bili <client>`），它会设置 `HTTPS_PROXY`
+   并让客户端信任 bili 的 CA（Linux/macOS 为 `~/.local/share/billion-context/ca/root-ca.pem`）。
+   这种模式下只有写进 `mitm.domains` 白名单的域名会被压缩，其余流量盲透传。
+
+通用原理与各客户端细节见 bili 自己的文档；xylem 只管上面那 5 个。
 
 ## models
 

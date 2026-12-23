@@ -437,6 +437,24 @@ For adoption numbers, vLLM is the model to copy: a local `usage_stats.json` the 
 via `DO_NOT_TRACK` / `VLLM_NO_USAGE_STATS` / a `do_not_track` file, a 10-minute heartbeat, and only
 version/platform/model/flag data — never prompts.
 
+## bili is an external runtime
+
+billion-context (`bili`) is a Node package, not part of this binary. Four hard rules:
+
+1. **Do not make it a build-time or startup dependency.** No `go:embed` of it, no import, no deploy on
+   `xylem serve`. It is only ever probed or launched as an external process from `xylem tui` and
+   `xylem bili` (`internal/cli/compress.go`, `bili_deploy.go`, `bili_unit_*.go`).
+2. **`providers` keys are upstream URLs**, not the proxy's own origin (billion-context's
+   `docs/configuration.md`, Providers → URL key matching). Agents use
+   `<bili>/bili/http://127.0.0.1:10178/v1`, so the declaration key is `http://127.0.0.1:10178`.
+   Writing `:8787` / `:18790` there is a route miss and the `models.<name>.context` is silently ignored.
+3. **The unit's `Environment=PATH` carries only `dir(node)` + `dir(bili)` + `/usr/local/bin:/usr/bin:/bin`.**
+   Never inherit the caller's whole PATH (`biliServicePathEnv`): an nvm version switch then breaks the
+   unit, and the failure looks like "bili is not installed".
+4. **`setup --dry-run` prints the whole target config; credential values must be masked.** That is
+   `RedactSecrets` in `internal/cli/redact.go`. When adding a new `*Apply` output path, route the
+   preview through it — the real write path must keep the original bytes.
+
 ## Data safety
 
 - Back up `~/.xylem/config.json` (`cp -a`) before any write you did not plan; when restoring an

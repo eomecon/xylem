@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: MIT
+// AI-Generated: true
+
+package cli
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/eomecon/xylem/internal/fsx"
+	"github.com/eomecon/xylem/internal/i18n"
+)
+
+// billion-context resolves a model's context window from, in order: the
+// request itself, a per-route `models.<name>.context` declaration, the
+// models.dev registry, and its built-in table. Behind the gateway the routed
+// model is opaque to it, so the window has to be declared.
+//
+// The declaration lives under providers[<upstream URL>], where <upstream> is
+// the host the proxy forwards to — the gateway, not the proxy itself. Agents
+// are pointed at <bili>/bili/http://127.0.0.1:10178/v1, so the upstream is
+// http://127.0.0.1:10178. Writing the proxy's own origin here is a route miss
+// and the declaration is silently ignored.
+
+// UpstreamOrigin reduces a gateway base URL to scheme://host[:port]. The agent
+// config appends /v1; the declaration key does not.
+func UpstreamOrigin(gateway string) string {
+	gateway = strings.TrimSpace(gateway)
+	if gateway == "" {
+		return ""
+	}
+	u, err := url.Parse(gateway)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return strings.TrimRight(gateway, "/")
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+// DeclareModelWindow writes providers[upstream].models[model].context (and
+// output when out > 0) into a bili config, leaving every other key untouched.
+// ctx <= 0 means "nothing known": the file is not read or written and
+// changed is false.
+//
+// The value is a window hint, not a truncation cap, so a wrong-but-present
+// number is worse than no number: callers must pass 0 when they do not know.
+func DeclareModelWindow(configPath, upstream, model string, ctx, out int) (changed bool, err error) {
+	if ctx <= 0 || upstream == "" || model == "" || configPath == "" {
+		return false, nil
+	}
+
+	doc := map[string]any{}
+	raw, readErr := os.ReadFile(configPath)
+	switch {
+	case readErr == nil:
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			return false, fmt.Errorf("%s: %w", configPath, err)
+		}
+		if doc == nil {
+			doc = map[string]any{}
+		}
+	case os.IsNotExist(readErr):
+		// A first deploy without a config file: writing a fresh one with just
+		// the providers block is still useful and matches what bili accepts.
+	default:
+		return false, readErr
+	}
+
+	providers, _ := doc["providers"].(map[string]any)
+	if providers == nil {
+		providers = map[string]any{}
+	}
+	route, _ := providers[upstream].(map[string]any)
+	if route == nil {
+		route = map[string]any{}
+	}
+	models, _ := route["models"].(map[string]any)
+	if models == nil {
+		models = map[string]any{}
+	}
+	entry, _ := models[model].(map[string]any)
+	if entry == nil {
+		entry = map[string]any{}
+	}
+
+	entryChanged := false
+	if asInt(entry["context"]) != ctx {
+		entry["context"] = ctx
+		entryChanged = true
+	}
+	if out > 0 && asInt(entry["output"]) != out {
+		entry["output"] = out
+		entryChanged = true
+	}
+	if !entryChanged {
+		return false, nil
+	}
+
+	models[model] = entry
+	route["models"] = models
+	providers[upstream] = route
+	doc["providers"] = providers
+
+	body, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return false, err
+	}
+	body = append(body, '\n')
+	if _, err := backupFile(configPath); err != nil {
+		return false, err
+	}
+	if err := fsx.WriteFileAtomic(configPath, body, 0o600); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// asInt normalizes the JSON number types encoding/json produces.
+func asInt(v any) int {
+	switch n := v.(type) {
+	case float64:
+		return int(n)
+	case int:
+		return n
+	case json.Number:
+		if i, err := n.Int64(); err == nil {
+			return int(i)
+		}
+	}
+	return 0
+}
+
+// fetchWindowModels is the gateway model list the window declaration is
+// computed from. It is a variable so tests never dial a real gateway.
+var fetchWindowModels = func(gatewayURL string) ([]ModelInfo, error) {
+	gw := NewGateway(gatewayURL, "")
+	gw.HTTP.Timeout = 5 * time.Second
+	return gw.Models()
+}
+
+// declareGatewayWindow asks the gateway for its model list and records the
+// auto-min window against the owned bili instance. A gateway that cannot be
+// reached is a warning, never a deploy failure: compression still works with
+// bili's fallback window, and the BiliDeployOptions.GatewayURL default is the
+// same loopback the agents use.
+//
+// It reports whether the file changed; callers that only want the side effect
+// (and a printed line) can ignore the boolean.
+func declareGatewayWindow(configPath, gatewayURL string) bool {
+	origin := UpstreamOrigin(gatewayURL)
+	if origin == "" {
+		return false
+	}
+	models, err := fetchWindowModels(gatewayURL)
+	if err != nil {
+		fmt.Fprintln(cliOut, i18n.Tf("bili.deploy.window_skipped", err))
+		return false
+	}
+	ctx, _, source := WindowFor("auto", models)
+	if ctx <= 0 {
+		fmt.Fprintln(cliOut, i18n.Tf("bili.deploy.window_unknown", origin))
+		return false
+	}
+	changed, err := DeclareModelWindow(configPath, origin, AutoAlias, ctx, 0)
+	if err != nil {
+		fmt.Fprintln(cliOut, i18n.Tf("bili.deploy.window_failed", err))
+		return false
+	}
+	if changed {
+		fmt.Fprintln(cliOut, i18n.Tf("bili.deploy.window_declared", origin, AutoAlias, ctx, source))
+	} else {
+		fmt.Fprintln(cliOut, i18n.Tf("bili.deploy.window_kept", origin, AutoAlias, ctx))
+	}
+	return changed
+}
+
+// RefreshOwnWindowDeclaration re-reads the gateway's model list and updates
+// the window declaration on the xylem-owned instance, so a model set that
+// changed since the last deploy does not leave a stale number behind.
+//
+// It acts only when ProbeCompress reports the owned instance: the shared 8787
+// daemon's config belongs to someone else, and with nothing deployed there is
+// no file to update. A gateway that cannot be reached returns a warning-level
+// error; callers print it and continue.
+func RefreshOwnWindowDeclaration(gatewayURL string) (changed bool, err error) {
+	changed, _, err = refreshOwnWindow(gatewayURL)
+	return changed, err
+}
+
+// refreshOwnWindow is RefreshOwnWindowDeclaration plus the resolved window, so
+// the TUI can show the number it recorded.
+func refreshOwnWindow(gatewayURL string) (changed bool, ctx int, err error) {
+	if st := ProbeCompress(); st.Mode != compressModeOwn {
+		return false, 0, nil
+	}
+	origin := UpstreamOrigin(gatewayURL)
+	if origin == "" {
+		return false, 0, nil
+	}
+	models, err := fetchWindowModels(gatewayURL)
+	if err != nil {
+		return false, 0, fmt.Errorf(i18n.T("bili.deploy.window_skipped"), err)
+	}
+	ctx, _, _ = WindowFor("auto", models)
+	if ctx <= 0 {
+		return false, 0, fmt.Errorf(i18n.T("bili.deploy.window_unknown"), origin)
+	}
+	changed, err = DeclareModelWindow(BiliConfigPath(), origin, AutoAlias, ctx, 0)
+	return changed, ctx, err
+}
