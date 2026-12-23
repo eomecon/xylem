@@ -511,6 +511,10 @@ func (s *ResponsesStream) Finish(finish string, usage *core.Usage) {
 		if u["total_tokens"] == 0 {
 			u["total_tokens"] = usage.PromptTokens + usage.CompletionTokens
 		}
+		// Same shape as the one-shot response: the cache hit travels in
+		// input_tokens_details.cached_tokens, which is where an OpenAI-shaped
+		// client reads it.
+		u["input_tokens_details"] = map[string]any{"cached_tokens": usage.CachedTokens}
 	}
 	resp := s.responseObject("completed", output)
 	resp["usage"] = u

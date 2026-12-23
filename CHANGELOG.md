@@ -47,6 +47,7 @@
 - **客户端目录写不进去时，`xylem tui` 不再退出**：把网关地址记到客户端目录的 `tui-gateway` 失败（目录属于别的用户、只读挂载、容器里）原来会让命令直接报 `permission denied` 退出，`--gateway` 和在地址框里手输地址两条路都一样。现在只打一行警告，本次照样用这个地址；空地址、非 http/https 的地址仍然拒绝、不写文件。
 - **`/v1/chat/completions` 的 usage 补 OpenAI 口径的缓存字段**：非流式原来只把缓存命中写在顶层 `cached_tokens`，而 OpenAI 口径在 `prompt_tokens_details.cached_tokens`，只认后者的下游（billion-context 的缓存命中率就是它）因此一直显示 null。现在两种口径同时给：顶层 `cached_tokens` 保留，`prompt_tokens_details.cached_tokens` 按实际值写出，`cache_write_tokens` 有值时一并放进 `prompt_tokens_details`；`ChatResponse` 与流式 chunk 共用同一份序列化（`core.Usage.MarshalJSON`）。
 - **流式的 `/v1/chat/completions` 按 `stream_options.include_usage` 补 usage 帧**：流式路径原来完全不带 usage，上游最后那帧（delta 为空、只带计数）的 usage 也被丢掉。现在客户端请求带 `stream_options.include_usage=true` 时，在带 `finish_reason` 的那一帧之后、`[DONE]` 之前补一帧 `choices: []` 的 usage（`prompt_tokens` / `completion_tokens` / `total_tokens` / `prompt_tokens_details.cached_tokens`），不带就不发；网关向上游始终带 `stream_options.include_usage=true`，与客户端意向无关，上游的计数按 `core.MergeUsage` 累积后统一写出。一次性回放（`streamFallback`）把整份答案的计数交给 `Finish`，不再丢。Anthropic `/v1/messages` 的 usage 形状保持不变。
+- **Responses 流式的 `response.completed` 补 `input_tokens_details.cached_tokens`**：与非流式 `/v1/responses` 对齐，缓存命中写进 OpenAI 口径的 `input_tokens_details`，不串进 Anthropic 的 `cache_read_input_tokens`。统计 `stats.jsonl` 的 `cached_in` / `cache_write` 取值不变。
 
 ## [2.10.2] - 2026-12-15
 

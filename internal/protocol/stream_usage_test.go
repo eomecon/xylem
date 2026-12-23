@@ -155,3 +155,53 @@ func TestChatStreamSendsNoUsageChunkWithoutCounts(t *testing.T) {
 		t.Fatalf("usage chunk invented without counts: %#v", frames[0])
 	}
 }
+
+// TestResponsesStreamCompletedCarriesCachedTokens keeps the Responses entry on
+// the OpenAI cache shape: the one-shot response reports
+// usage.input_tokens_details.cached_tokens, so the streamed response.completed
+// has to report the same field instead of dropping it.
+func TestResponsesStreamCompletedCarriesCachedTokens(t *testing.T) {
+	rec := httptest.NewRecorder()
+	stream, ok := NewResponsesStream(rec, "xylem-auto-1.1")
+	if !ok {
+		t.Fatal("ResponseRecorder should expose http.Flusher")
+	}
+	if err := stream.Write(core.Chunk{ID: "resp_1", Content: "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	stream.Finish("stop", &core.Usage{PromptTokens: 3236, CompletionTokens: 8, TotalTokens: 3244, CachedTokens: 3200})
+
+	var completed map[string]any
+	for _, line := range strings.Split(rec.Body.String(), "\n") {
+		if !strings.HasPrefix(line, "data: ") {
+			continue
+		}
+		var ev map[string]any
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &ev); err != nil {
+			continue
+		}
+		if ev["type"] == "response.completed" {
+			completed = ev
+		}
+	}
+	if completed == nil {
+		t.Fatalf("no response.completed event\n%s", rec.Body.String())
+	}
+	resp, _ := completed["response"].(map[string]any)
+	usage, _ := resp["usage"].(map[string]any)
+	details, _ := usage["input_tokens_details"].(map[string]any)
+	if details["cached_tokens"] != float64(3200) {
+		t.Fatalf("input_tokens_details.cached_tokens = %#v, want 3200", details["cached_tokens"])
+	}
+	if usage["input_tokens"] != float64(3236) || usage["output_tokens"] != float64(8) {
+		t.Fatalf("counts changed: %#v", usage)
+	}
+	// The Anthropic dialect's cache fields must not leak into Responses.
+	if _, ok := usage["cache_read_input_tokens"]; ok {
+		t.Fatalf("Responses usage picked up an Anthropic cache field: %#v", usage)
+	}
+	// Nor may the OpenAI chat shape leak in.
+	if _, ok := usage["prompt_tokens_details"]; ok {
+		t.Fatalf("Responses usage carries prompt_tokens_details: %#v", usage)
+	}
+}
