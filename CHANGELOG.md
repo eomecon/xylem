@@ -10,7 +10,7 @@
 值得单独成版的改动才发版本（依赖升级、CI、文档、代码整理这类攒进下一个版本）。
 详见 [`docs/dev/release.md`](docs/dev/release.md)。
 
-## [未发布]
+## [2.10.3] - 2026-12-23
 
 ### 新增
 - **`xylem bili status|deploy|stop`**：上下文压缩（billion-context，命令 `bili`）的探测、部署与停止。`status` 只读探测 `127.0.0.1:8787`（共享实例）与 `127.0.0.1:18790`（xylem 自建），报 `reuse`/`own`/`absent` 加版本。`deploy` 在共享实例已在运行时直接复用、不写任何文件；否则用独立配置 `~/.config/billion-context/xylem.json` 在 18790 注册 `xylem-bili`（Linux `systemd --user`、macOS launchd、Windows 只打印手动命令），并在自建实例的配置里声明 `providers["http://127.0.0.1:10178"].models["xylem-auto-1.1"].context`（取自动选型下最小的已知窗口）。`stop` 只停 `xylem-bili`，绝不触碰 8787 的共享实例。`deploy` 与 `stop` 都支持 `--dry-run`（只打印不执行）；`deploy --own` 强制部署自建实例；`stop --purge` 额外删除单元文件与自建配置。

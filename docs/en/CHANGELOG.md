@@ -10,7 +10,7 @@ Versions are three-part `MAJOR.MINOR.PATCH` since 2.6.0, following
 [SemVer](https://semver.org/); a release is cut only for changes that deserve one (dependency
 bumps, CI, docs and refactors wait for the next version). See `docs/dev/release.md`.
 
-## [Unreleased]
+## [2.10.3] - 2026-12-23
 
 ### Added
 - **`xylem bili status|deploy|stop`.** Probes, deploys, and stops the billion-context compression proxy (command `bili`). `status` is a read-only probe of `127.0.0.1:8787` (the shared instance) and `127.0.0.1:18790` (the xylem-owned one), reporting `reuse`/`own`/`absent` plus the version. `deploy` reuses a running shared instance and writes nothing; otherwise it registers `xylem-bili` on 18790 with its own config at `~/.config/billion-context/xylem.json` (`systemd --user` on Linux, launchd on macOS, manual commands only on Windows), and declares `providers["http://127.0.0.1:10178"].models["xylem-auto-1.1"].context` in the owned instance's config (the smallest known window, matching auto selection). `stop` only stops `xylem-bili` and never touches the shared instance on 8787. `deploy` and `stop` both accept `--dry-run` (print, do not execute); `deploy --own` forces the owned instance; `stop --purge` also removes the unit file and the owned config.
