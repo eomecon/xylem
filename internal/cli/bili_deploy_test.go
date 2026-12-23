@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +24,9 @@ func isolateBiliHome(t *testing.T) string {
 	root := t.TempDir()
 	t.Setenv("HOME", root)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, ".config"))
+	// The window resolver reads the synced model table; point it at an empty
+	// directory so no test picks up the machine's own copy by accident.
+	t.Setenv("XYLEM_CLIENT_DIR", filepath.Join(root, "client"))
 	t.Setenv("PATH", "/usr/bin:/bin")
 
 	oldLook := lookPathFn
@@ -118,9 +122,10 @@ func TestBiliDeployDryRunWritesNothing(t *testing.T) {
 	}
 }
 
-// TestEnsureBiliConfigIdempotent proves an existing config is preserved
-// byte-for-byte: a hand-added compress tuning block must survive a redeploy.
-func TestEnsureBiliConfigIdempotent(t *testing.T) {
+// TestEnsureBiliConfigKeepsCustomKeysAndAddsSessions proves a redeploy leaves
+// every hand-tuned key alone while adding sessions.dir: a config written before
+// the session split shares the 8787 store, and bili then logs a foreign writer.
+func TestEnsureBiliConfigKeepsCustomKeysAndAddsSessions(t *testing.T) {
 	isolateBiliHome(t)
 	path := BiliConfigPath()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -131,7 +136,7 @@ func TestEnsureBiliConfigIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, created, err := ensureBiliConfig()
+	got, created, sessionsAdded, err := ensureBiliConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,12 +146,56 @@ func TestEnsureBiliConfigIdempotent(t *testing.T) {
 	if created {
 		t.Fatalf("created = true for an existing file")
 	}
-	body, err := os.ReadFile(path)
+	if !sessionsAdded {
+		t.Fatalf("sessionsAdded = false for a config without sessions.dir")
+	}
+	doc := readJSON(t, path)
+	if doc["port"] != float64(18790) {
+		t.Fatalf("port changed: %v", doc["port"])
+	}
+	compress, _ := doc["compress"].(map[string]any)
+	if compress["nudgeGrowthTokens"] != float64(50000) {
+		t.Fatalf("custom compress block lost: %#v", compress)
+	}
+	sessions, _ := doc["sessions"].(map[string]any)
+	if sessions["dir"] != BiliSessionsDir() {
+		t.Fatalf("sessions.dir = %v, want %q", sessions["dir"], BiliSessionsDir())
+	}
+
+	// A second redeploy is a no-op: the key is already there.
+	_, _, sessionsAdded, err = ensureBiliConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(body) != custom {
-		t.Fatalf("existing config changed:\n%s", body)
+	if sessionsAdded {
+		t.Fatal("sessions.dir added twice")
+	}
+}
+
+// TestEnsureBiliConfigKeepsCustomSessionsDir proves a directory the user chose
+// on purpose is never overwritten by the default.
+func TestEnsureBiliConfigKeepsCustomSessionsDir(t *testing.T) {
+	isolateBiliHome(t)
+	path := BiliConfigPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	customDir := filepath.Join(t.TempDir(), "elsewhere")
+	custom := "{\n  \"port\": 18790,\n  \"sessions\": {\"dir\": " + strconv.Quote(customDir) + "}\n}\n"
+	if err := os.WriteFile(path, []byte(custom), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, _, sessionsAdded, err := ensureBiliConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sessionsAdded {
+		t.Fatal("a configured sessions.dir was overwritten")
+	}
+	sessions, _ := readJSON(t, path)["sessions"].(map[string]any)
+	if sessions["dir"] != customDir {
+		t.Fatalf("sessions.dir = %v, want %q", sessions["dir"], customDir)
 	}
 }
 
@@ -155,7 +204,7 @@ func TestEnsureBiliConfigIdempotent(t *testing.T) {
 func TestEnsureBiliConfigCreates(t *testing.T) {
 	isolateBiliHome(t)
 
-	path, created, err := ensureBiliConfig()
+	path, created, _, err := ensureBiliConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,11 +215,21 @@ func TestEnsureBiliConfigCreates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(body) != biliOwnConfigJSON {
+	if string(body) != biliOwnConfigBody() {
 		t.Fatalf("body = %q", body)
 	}
 	if !strings.Contains(string(body), `"port": 18790`) {
 		t.Fatalf("body does not pin port 18790:\n%s", body)
+	}
+	// The owned instance must not share the 8787 daemon's session store: bili
+	// itself warns about two processes walking the same session alarms.
+	doc := readJSON(t, path)
+	sessions, _ := doc["sessions"].(map[string]any)
+	if sessions["dir"] != BiliSessionsDir() {
+		t.Fatalf("sessions.dir = %v, want %q", sessions["dir"], BiliSessionsDir())
+	}
+	if !strings.HasSuffix(BiliSessionsDir(), filepath.Join("billion-context", "sessions-xylem")) {
+		t.Fatalf("sessions dir is not the dedicated one: %q", BiliSessionsDir())
 	}
 	st, err := os.Stat(path)
 	if err != nil {
@@ -266,6 +325,88 @@ func TestBiliDeployOwnOverridesReuse(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "xylem-bili") {
 		t.Fatalf("--own output does not mention the owned service:\n%s", out.String())
+	}
+}
+
+// stubWindows makes the window probe hermetic: the deploy tests must not dial
+// whatever gateway happens to run on this machine.
+func stubWindows(t *testing.T, models []ModelInfo, err error) {
+	t.Helper()
+	old := fetchWindowModels
+	t.Cleanup(func() { fetchWindowModels = old })
+	fetchWindowModels = func(string) ([]ModelInfo, error) { return models, err }
+}
+
+// stubOwnReady keeps deploy from waiting 5s for a proxy the fake service never
+// actually starts.
+func stubOwnReady(t *testing.T) {
+	t.Helper()
+	oldWait := waitBiliOwnFn
+	waitBiliOwnFn = func(time.Duration) (string, bool) { return "0.1.219", true }
+	t.Cleanup(func() { waitBiliOwnFn = oldWait })
+}
+
+// TestBiliDeployWindowFlagEndToEnd is the deploy-level proof of --window: the
+// declaration lands even though the gateway knows nothing.
+func TestBiliDeployWindowFlagEndToEnd(t *testing.T) {
+	isolateBiliHome(t)
+	setLang(t, "en")
+	useOrigins(t, "", "")
+	recordCmds(t)
+	out := captureOut(t)
+	stubOwnReady(t)
+	stubWindows(t, nil, errors.New("gateway down"))
+
+	if err := deployBili(BiliDeployOptions{Own: true, Window: 200000}); err != nil {
+		t.Fatalf("deployBili(--window) = %v", err)
+	}
+	providers, _ := readJSON(t, BiliConfigPath())["providers"].(map[string]any)
+	route, _ := providers[UpstreamOrigin(defaultBiliGatewayURL)].(map[string]any)
+	models, _ := route["models"].(map[string]any)
+	entry, _ := models[AutoAlias].(map[string]any)
+	if entry == nil || entry["context"] != float64(200000) {
+		t.Fatalf("--window not declared: %#v", entry)
+	}
+	if strings.Contains(out.String(), "skipping") {
+		t.Fatalf("--window still probed the gateway:\n%s", out.String())
+	}
+}
+
+// TestBiliDeployAddsSessionsDirToExistingConfig is defect B at the deploy
+// level: a config from before the session split gains sessions.dir, and the
+// rest of the file survives.
+func TestBiliDeployAddsSessionsDirToExistingConfig(t *testing.T) {
+	isolateBiliHome(t)
+	setLang(t, "en")
+	useOrigins(t, "", "")
+	recordCmds(t)
+	out := captureOut(t)
+	stubOwnReady(t)
+	stubWindows(t, []ModelInfo{{Provider: "p", Name: "m", MaxContext: 131072}}, nil)
+
+	path := BiliConfigPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := "{\n  \"port\": 18790,\n  \"compress\": {\"nudgeGrowthTokens\": 50000}\n}\n"
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := deployBili(BiliDeployOptions{Own: true}); err != nil {
+		t.Fatalf("deployBili = %v", err)
+	}
+	doc := readJSON(t, path)
+	sessions, _ := doc["sessions"].(map[string]any)
+	if sessions["dir"] != BiliSessionsDir() {
+		t.Fatalf("sessions.dir = %v, want %q", sessions["dir"], BiliSessionsDir())
+	}
+	compress, _ := doc["compress"].(map[string]any)
+	if compress["nudgeGrowthTokens"] != float64(50000) {
+		t.Fatalf("custom key lost: %#v", compress)
+	}
+	if !strings.Contains(out.String(), "sessions.dir") {
+		t.Fatalf("the change was not reported:\n%s", out.String())
 	}
 }
 

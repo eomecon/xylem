@@ -175,19 +175,23 @@ hand.
 ### `xylem bili status|deploy|stop`
 
 ```bash
-xylem bili status                      # read-only: prints mode (reuse/own/absent), origin, version
-xylem bili deploy [--dry-run] [--own] [--gateway URL]
+xylem bili status                      # read-only: mode (reuse/own/absent), origin, version, both ports
+xylem bili deploy [--dry-run] [--own] [--gateway URL] [--window N]
 xylem bili stop [--dry-run] [--purge]
 ```
 
-- `status`: probes only; starts nothing, stops nothing, writes no file. The probe order is the shared instance
-  `127.0.0.1:8787` → the xylem-owned instance `127.0.0.1:18790` → `absent`.
+- `status`: probes only; starts nothing, stops nothing, writes no file. Both ports are probed every time —
+  `shared:` (`127.0.0.1:8787`) and `own:` (`127.0.0.1:18790`), each `absent` or `up <version>` — because reuse-first
+  routing means `mode: reuse` alone hides a running owned instance. A `routing:` line then says which one an
+  agent would actually use (reuse wins). When the owned config exists, a `window:` line reports the declared
+  `context` or says it is missing. The `mode:` / `origin:` / `version:` lines keep their old values for scripts.
 - `deploy`: probes 8787 first; **as soon as the shared instance is running it just reports "reusing" and exits 0,
   writing no file and touching no service**. Only with no shared instance does it write the owned instance's
   config and register the service (below). `--own` skips the 8787 probe and forces the owned 18790 instance, for a
   machine that already runs the shared one but still wants a separate config. `--gateway` sets the gateway the
   agent connects to; its origin becomes the key of the window declaration. It defaults to `XYLEM_GATEWAY_URL`,
-  otherwise `http://127.0.0.1:10178`.
+  otherwise `http://127.0.0.1:10178`. `--window N` declares that exact context window and skips the
+  `/v1/models` probe and the local model table — the fallback for a routed model neither of them knows.
 - `stop`: stops only the xylem-owned `xylem-bili` service (Linux `systemctl --user stop` + `disable`; macOS
   `launchctl bootout`). **No start/stop command ever points at 8787 or `billion-context.service`.** `--purge`
   additionally removes the unit file and the owned instance's config.
@@ -218,10 +222,27 @@ The owned instance writes a window declaration into its own config:
 
 - `providers` keys are **upstream** URLs — the gateway — not bili's own port. Writing `:8787` / `:18790` matches
   no request, is a route miss, and the declaration is silently ignored.
-- `context` takes the smallest known window in the gateway's model list (the `auto` semantics), so no automatic
-  selection can overflow it.
+- `context` is the smaller of two numbers: the smallest known window in the gateway's model list, and the model
+  table's own `auto` row (the line `xylem models` prints). Entries the gateway reports without `context_length`
+  are first filled from the local model table, so a provider registered by name alone still resolves. The
+  second term matters because a routable model that neither source knows (a gateway alias such as
+  `gemini-helium`) is excluded from the list minimum, which pushes that minimum **up**; the table's `auto` row
+  is the conservative statement of the bound, so taking the smaller value matches what `xylem models` shows.
+  `--window N` overrides both.
+- Routable models whose window cannot be resolved are not dropped silently: `deploy` lists them and says the
+  declared number is a lower bound that may be too high. Nothing can prove such a model satisfies any bound, so
+  it warns instead of pretending the bound is exact.
+- When no window can be resolved, `deploy` prints a warning naming `--window N` instead of skipping silently:
+  bili would otherwise fall back to its own default and compression would trigger off-target.
 - **Reusing 8787 never writes the declaration**: that is another process's shared config, and changing it would
   affect sessions beyond the user's own.
+
+The owned instance also gets its own session store, `~/.local/share/billion-context/sessions-xylem` (honouring
+`XDG_DATA_HOME`), through `sessions.dir` in its config. Sharing the 8787 daemon's `sessions` directory is
+supported by bili, but its own docs warn about two processes walking the same session alarms, and a real deploy
+showed exactly that (`live foreign writer pid …`). An existing owned config gains the key on the next deploy;
+every other key is left as it was, and `~/.config/billion-context/billion-context.json` (the 8787 daemon's
+config) is never touched.
 
 ### How other agents attach
 

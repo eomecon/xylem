@@ -165,17 +165,21 @@ created_at: 2026-12-10T00:10:30Z
 ### `xylem bili status|deploy|stop`
 
 ```bash
-xylem bili status                      # 只读：打印 mode（reuse/own/absent）、origin、version
-xylem bili deploy [--dry-run] [--own] [--gateway URL]
+xylem bili status                      # 只读：mode（reuse/own/absent）、origin、version，以及两个端口各自状态
+xylem bili deploy [--dry-run] [--own] [--gateway URL] [--window N]
 xylem bili stop [--dry-run] [--purge]
 ```
 
-- `status`：只探测，不启动、不停止、不写文件。探测顺序是共享实例 `127.0.0.1:8787` → xylem 自管实例
-  `127.0.0.1:18790` → `absent`。
+- `status`：只探测，不启动、不停止、不写文件。每次都探两个端口，分两行报 `shared:`（`127.0.0.1:8787`）与
+  `own:`（`127.0.0.1:18790`），各自 `absent` 或 `up <版本>`——因为复用优先的路由下，只看 `mode: reuse`
+  会看不见正在跑的自建实例。随后一行 `routing:` 说明 Agent 实际会走哪一个（reuse 优先）。自建配置存在时再报
+  一行 `window:`，写明已声明的 `context`，或者明确说「未声明」。`mode:` / `origin:` / `version:` 三行保持
+  原取值，给解析输出的脚本用。
 - `deploy`：先探测 8787；**只要共享实例在跑就直接报「复用」并退出 0，不写任何文件、不启停任何东西**。
   没有共享实例时才写自建实例的配置并注册服务（见下）。`--own` 跳过 8787 探测，强制部署自建的 18790 实例，
   用来在共享实例存在的机器上仍要一份独立配置的场景。`--gateway` 指定 Agent 要连的网关，其 origin 会成为
-  窗口声明的 key；默认取 `XYLEM_GATEWAY_URL`，否则 `http://127.0.0.1:10178`。
+  窗口声明的 key；默认取 `XYLEM_GATEWAY_URL`，否则 `http://127.0.0.1:10178`。`--window N` 直接声明
+  这个上下文窗口，跳过 `/v1/models` 探测与本地模型表——网关和模型表都不认识所选模型时的兜底。
 - `stop`：只停 xylem 自管的 `xylem-bili` 服务（Linux `systemctl --user stop` + `disable`；macOS `launchctl bootout`）。
   **绝不出现指向 8787 或 `billion-context.service` 的启停命令。** `--purge` 额外删除单元文件与自建实例的配置。
 - `--dry-run`：`deploy` 与 `stop` 支持。只打印将要写入的文件内容与将要执行的命令，不落盘、不执行。
@@ -202,8 +206,22 @@ xylem bili stop [--dry-run] [--purge]
 
 - `providers` 的键是**上游** URL，也就是网关，不是 bili 自己的端口。写成 `:8787` / `:18790` 会匹配不到任何请求，
   属于 route-miss，声明静默失效。
-- `context` 取网关模型列表里最小的已知窗口（`auto` 语义），所以任何自动选型都不会超窗。
+- `context` 取「网关模型列表里最小的已知窗口」与「模型表 `auto` 行（`xylem models` 里那条）」两者的较小值。
+  网关没给 `context_length` 的条目先用本地模型表补上，否则只按名字注册的 provider 会让声明静默消失。
+  之所以还要和模型表 `auto` 行取较小值：某个可路由模型如果两边都查不到窗口（例如网关别名
+  `gemini-helium`），它会被排除在最小值之外，单看模型列表的 min 就会**偏高**；模型表 `auto` 行正是对这个
+  下界的保守声明，取较小值才和 `xylem models` 显示的数字一致。`--window N` 优先于两者。
+- 解析不到窗口的可路由模型不会被悄悄丢掉：`deploy` 会列出它们并说明「声明的数字是可能偏高的下界」。
+  这类模型无法证明满足任何上界，所以宁可警告也不假装下界精确。
+- 完全解不出窗口时，`deploy` 会打一行明确警告并提示 `--window N`，不再静默跳过：否则 bili 会退回自己的
+  兜底窗口，压缩触发点就错位了。
 - **复用 8787 时一律不写声明**：那是别的进程的共享配置，改它会影响到使用者之外的会话。
+
+自建实例用独立会话库：配置里写 `sessions.dir = ~/.local/share/billion-context/sessions-xylem`
+（遵循 `XDG_DATA_HOME`）。与 8787 共用 `sessions` 目录是 bili 支持的行为，但它自己的文档警告两个进程
+分别走同一批 session alarm（split-brain contest），真实部署里也确实出现了 `live foreign writer pid …`。
+已有的自建配置会在下次 `deploy` 时补上这个键，其余键原样保留；`~/.config/billion-context/billion-context.json`
+（8787 的配置）永远不动。
 
 ### 其他 Agent 怎么接
 

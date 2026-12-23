@@ -16,6 +16,7 @@
 - **`xylem bili status|deploy|stop`**：上下文压缩（billion-context，命令 `bili`）的探测、部署与停止。`status` 只读探测 `127.0.0.1:8787`（共享实例）与 `127.0.0.1:18790`（xylem 自建），报 `reuse`/`own`/`absent` 加版本。`deploy` 在共享实例已在运行时直接复用、不写任何文件；否则用独立配置 `~/.config/billion-context/xylem.json` 在 18790 注册 `xylem-bili`（Linux `systemd --user`、macOS launchd、Windows 只打印手动命令），并在自建实例的配置里声明 `providers["http://127.0.0.1:10178"].models["xylem-auto-1.1"].context`（取自动选型下最小的已知窗口）。`stop` 只停 `xylem-bili`，绝不触碰 8787 的共享实例。`deploy` 与 `stop` 都支持 `--dry-run`（只打印不执行）；`deploy --own` 强制部署自建实例；`stop --purge` 额外删除单元文件与自建配置。
 - **`xylem tui` 新增「上下文压缩」阶段**：选完模型后显示 bili 是否已部署（`已复用 8787` / `已自建 18790` / `未部署`，带版本与 endpoint），已部署即让本次写入走压缩链路；未部署且有 `node` + `bili` 时可按 `d` 触发 `xylem bili deploy --own` 并重新探测，否则只提示并直连。自建实例在跑时还会顺带刷新窗口声明，结果以 `window: declared …` / `window: unchanged` / 一行 warn 显示，失败不阻断继续。
 - **`xylem setup --compress off|auto`**：默认 `off`，与以前完全一致；`auto` 在探测到已部署的压缩代理时把写入给 Agent 的 base URL 换成 `/bili/` 前缀，探测不到就按直连写入并提示。
+- **`xylem bili deploy --window N`**：直接声明这个上下文窗口，跳过 `/v1/models` 探测与本地模型表。网关和模型表都不认识所选模型时的兜底。
 
 ### 变更
 - **`setup --dry-run` 预览对凭据值脱敏**（安全）：预览会把目标配置整份打印，其中可能包含上次写入的 `ANTHROPIC_AUTH_TOKEN` / `api_key` 等明文。现在键名像凭据的字段（`*token`、`*_key`、`*secret`、`*password`、`authorization` 等，忽略大小写与 `-`/`_`）的值一律替换为 `***`，并在末尾说明隐藏了几处；长度不足 6 的值（如 `key: "on"`）保持原样，`Authorization: Bearer <token>` 只遮 token 保留 scheme。**只影响预览，实际写入保留原值。**
@@ -39,6 +40,9 @@
 - **Gitee / GitCode 镜像机制删除**：`.github/workflows/mirror.yml`、`scripts/sync-code.sh`、`scripts/publish-readme.sh`、`scripts/sync-repo-secrets.sh`、`scripts/upload-release.sh`，以及 `docs/readme/platforms/{gitee,gitcode}.json` 与 `docs/readme/out/` 下的两份平台 README 全部删除；`readme.py` 只剩 GitHub 一份清单，不再做跨站提及检查。`--repo github|gitee|gitcode` 这一参数随之消失，带 `--repo` 的旧命令行会以「未知选项」退出。官网仓里的脚本副本原由 `upload-release.sh` 顺带推送，现在改由新的 `scripts/sync-install-to-website.sh`（`make sync-website`）负责。
 
 ### 修复
+- **`xylem bili status` 能看到自建实例**：以前只报 reuse 优先的结论，18790 起来了也显示 `mode: reuse`。现在每次探两个端口，分两行报 `shared:` / `own:`（各自 `absent` / `up <版本>`），再用 `routing:` 说明实际走哪个；`mode:` / `origin:` / `version:` 保持原取值不变。`window:` 一行同时报自建配置的窗口声明，缺声明时直接说「未声明」。
+- **自建实例不再与 8787 共享会话库**：`xylem.json` 现在写 `sessions.dir = ~/.local/share/billion-context/sessions-xylem`（遵循 `XDG_DATA_HOME`）。此前两个实例共用 `~/.local/share/billion-context/sessions/index.db`，bili 自己会警告两个进程分别走同一批 session alarm，日志里也出现了 `live foreign writer pid …`。已有的自建配置在下次 `deploy` 时补上这个键，其余键原样保留；8787 的配置与服务完全不动。
+- **窗口声明不再被静默跳过，且与 `xylem models` 的 `auto` 行一致**：真实部署里网关的 `/v1/models` 每个条目都没有 `context_length`，`WindowFor` 解不出窗口，`DeclareModelWindow` 拿到 `ctx<=0` 直接返回，声明没写进配置——bili 于是按兜底窗口跑，压缩触发点错位。现在先用本地模型表（`xylem models` 那份）补上网关没给的窗口；解析不出窗口的可路由模型（如网关别名 `gemini-helium`）不会被静默排除后让最小值变大，`auto` 的下界取「模型列表最小已知窗口」与「模型表 `auto` 行」的较小值，本机因此是 128000 而不是 1000000；这类模型会单独列出并提示「声明的数字是可能偏高的下界」。完全解不出时（或网关读不到）打一行明确警告并提示 `xylem bili deploy --own --window N`，不再沉默。
 - **设备登录链接在反向代理后面用回 https**：`xylem tui --gateway https://…` 打印的确认页地址原来一律是 `http://`，因为 `verificationURI()` 只看 `r.TLS`，而 TLS 在反向代理处就终止了，到网关这里始终是 nil。现在 scheme 由一处实现（`internal/httpx.Scheme`）决定：`X-Forwarded-Proto` 的第一个值（去空白、转小写）是 `http`/`https` 就用它，否则回退到 `r.TLS`，再否则 `http`；`ftp`、`ws`、空串这类值不会被拼进 URL。`gatewayOrigin()`（`/install` 脚本的地址）改用同一处实现，原来的两套写法删掉。
 - **客户端目录写不进去时，`xylem tui` 不再退出**：把网关地址记到客户端目录的 `tui-gateway` 失败（目录属于别的用户、只读挂载、容器里）原来会让命令直接报 `permission denied` 退出，`--gateway` 和在地址框里手输地址两条路都一样。现在只打一行警告，本次照样用这个地址；空地址、非 http/https 的地址仍然拒绝、不写文件。
 
