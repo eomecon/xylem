@@ -39,6 +39,7 @@
 - **Gitee / GitCode 镜像机制删除**：`.github/workflows/mirror.yml`、`scripts/sync-code.sh`、`scripts/publish-readme.sh`、`scripts/sync-repo-secrets.sh`、`scripts/upload-release.sh`，以及 `docs/readme/platforms/{gitee,gitcode}.json` 与 `docs/readme/out/` 下的两份平台 README 全部删除；`readme.py` 只剩 GitHub 一份清单，不再做跨站提及检查。`--repo github|gitee|gitcode` 这一参数随之消失，带 `--repo` 的旧命令行会以「未知选项」退出。官网仓里的脚本副本原由 `upload-release.sh` 顺带推送，现在改由新的 `scripts/sync-install-to-website.sh`（`make sync-website`）负责。
 
 ### 修复
+- **设备登录链接在反向代理后面用回 https**：`xylem tui --gateway https://…` 打印的确认页地址原来一律是 `http://`，因为 `verificationURI()` 只看 `r.TLS`，而 TLS 在反向代理处就终止了，到网关这里始终是 nil。现在 scheme 由一处实现（`internal/httpx.Scheme`）决定：`X-Forwarded-Proto` 的第一个值（去空白、转小写）是 `http`/`https` 就用它，否则回退到 `r.TLS`，再否则 `http`；`ftp`、`ws`、空串这类值不会被拼进 URL。`gatewayOrigin()`（`/install` 脚本的地址）改用同一处实现，原来的两套写法删掉。
 - **客户端目录写不进去时，`xylem tui` 不再退出**：把网关地址记到客户端目录的 `tui-gateway` 失败（目录属于别的用户、只读挂载、容器里）原来会让命令直接报 `permission denied` 退出，`--gateway` 和在地址框里手输地址两条路都一样。现在只打一行警告，本次照样用这个地址；空地址、非 http/https 的地址仍然拒绝、不写文件。
 
 ## [2.10.2] - 2026-12-15

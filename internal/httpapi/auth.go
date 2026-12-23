@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/eomecon/xylem/internal/core"
+	"github.com/eomecon/xylem/internal/httpx"
 )
 
 // deviceRequest is the body of POST /api/auth/device.
@@ -49,11 +50,7 @@ func StartDevice(w http.ResponseWriter, r *http.Request) {
 // verificationURI is the page the human opens. It is absolute so a terminal can
 // print it as a clickable link.
 func verificationURI(r *http.Request, userCode string) string {
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
-	}
-	return fmt.Sprintf("%s://%s/api/auth/device/verify?code=%s", scheme, r.Host, userCode)
+	return fmt.Sprintf("%s://%s/api/auth/device/verify?code=%s", httpx.Scheme(r), r.Host, userCode)
 }
 
 // VerifyPage renders the approval page. Local-trust: whoever can reach this
