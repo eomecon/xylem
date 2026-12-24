@@ -37,6 +37,12 @@ func processStillAlive(pid int) bool {
 	return strings.Contains(string(out), strconv.Itoa(pid))
 }
 
+// signalReload is unavailable on Windows: there is no SIGHUP, and the
+// command line cannot be confirmed, so the caller must not signal pid.
+func signalReload(pid int) error {
+	return errReloadUnsupported
+}
+
 // signalStop stops only pid. Windows cannot confirm the command line, so
 // planRestart refuses local restarts before this runs.
 func signalStop(pid int) error {

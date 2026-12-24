@@ -10,6 +10,11 @@ Versions are three-part `MAJOR.MINOR.PATCH` since 2.6.0, following
 [SemVer](https://semver.org/); a release is cut only for changes that deserve one (dependency
 bumps, CI, docs and refactors wait for the next version). See `docs/dev/release.md`.
 
+## [Unreleased]
+
+### Added
+- **The local gateway supports `start` / `stop` / `reload` / `restart`.** `xylem gateway` with no subcommand still starts in the background; `start` is the same. `stop` / `reload` / `restart` act only on the local process recorded in `gateway-run.json`, and a command-line mismatch sends no signal. `reload` sends `SIGHUP`; the gateway re-reads `config.json` and the model table and keeps the same process. A bad file leaves the previous in-memory catalog. `restart` stops and starts again, and fails when nothing is running. Foreground `xylem serve` reloads on `SIGHUP` as well. On Windows `reload` fails and points to `restart`. `xylem docker` and `make deploy` are unchanged.
+
 ## [2.10.3] - 2026-12-23
 
 ### Added

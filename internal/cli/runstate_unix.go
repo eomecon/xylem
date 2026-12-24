@@ -44,6 +44,19 @@ func zombie(pid int) bool {
 	return text[i+2] == 'Z'
 }
 
+// signalReload asks pid to re-read its config. It does not look up a port
+// and it does not signal any other process.
+func signalReload(pid int) error {
+	if pid <= 1 {
+		return errGatewayMismatch
+	}
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		return err
+	}
+	return p.Signal(syscall.SIGHUP)
+}
+
 // signalStop stops only pid. It does not look up a port and it does not
 // signal any other process.
 func signalStop(pid int) error {

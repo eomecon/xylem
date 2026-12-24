@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/eomecon/xylem/internal/core"
+	"github.com/eomecon/xylem/internal/i18n"
 )
 
 // warnf is the gateway's startup/runtime warning sink: warnings go to stderr
@@ -30,5 +31,14 @@ func serveApp(addr string) error {
 
 	mux := http.NewServeMux()
 	mount(mux)
+	watchReload()
 	return http.ListenAndServe(addr, mux)
+}
+
+func reloadLiveConfig() {
+	if err := core.ReloadConfig(); err != nil {
+		warnf("%s", i18n.Tf("log.reload_failed", err))
+		return
+	}
+	warnf("%s", i18n.T("log.reloaded"))
 }

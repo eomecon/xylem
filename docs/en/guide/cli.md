@@ -9,6 +9,10 @@ Every agent has its own config format: toml, json, yaml. Switch a model and you'
 ```text
 xylem serve [--addr :10178]              Run the gateway in the foreground and write no state (development, default :10178)
 xylem gateway [--addr :10178]            Start the same gateway in the background; print the address, pid and log path, then return (dev machines only)
+xylem gateway start [--addr :10178]      Same as above
+xylem gateway stop                       Stop the recorded local gateway
+xylem gateway reload                     Ask the recorded local gateway to re-read config without replacing the process
+xylem gateway restart [--addr :10178]    Stop, then start again; fails when nothing is running instead of starting
 xylem docker [--port 10178]              Start the gateway with a local image via docker run -d (dev machines only; xylem gateway docker is the same)
 xylem login [--gateway URL]              Device-code login: confirm in the browser, then the token goes to ~/.xylem/tui/credentials.json
 xylem agent init [--gateway URL] [--model M] [--force] [--timeout 5m] [--no-browser]
@@ -30,9 +34,11 @@ xylem upgrade [gateway] [2.10.2|v2.10.2] Same as update
 
 `xylem serve` stays in the foreground and writes no state. Use it for development; the terminal stays occupied.
 
-`xylem gateway` starts the same gateway in the background. The parent prints the listen address, the pid and the log path, then exits. The pid in the state file is the process that is listening. Output is appended to `gateway.log` in the client directory. That directory is `XYLEM_CLIENT_DIR`, then `XYLEM_CONFIG_DIR`, then `~/.xylem/tui`.
+`xylem gateway` starts the same gateway in the background. `xylem gateway start` is the same command. The parent prints the listen address, the pid and the log path, then exits. The pid in the state file is the process that is listening. Output is appended to `gateway.log` in the client directory. That directory is `XYLEM_CLIENT_DIR`, then `XYLEM_CONFIG_DIR`, then `~/.xylem/tui`.
 
-When the port is already in use, the command names that port and exits. Processes and containers that are already there stay as they are.
+When the port is already in use, the command names that port and exits. Processes and containers that are already there stay as they are. When the recorded local gateway is still running, another `start` fails and does not launch a second process.
+
+`xylem gateway stop` / `reload` / `restart` act only on the local process named in the state file: the pid must be alive and the command line must match. A mismatch is an error: no port scan, no signal to any other process, no container change. `reload` sends `SIGHUP` to that pid; the gateway re-reads `config.json` and the model table and keeps the same pid. A bad file leaves the previous in-memory catalog in place. `restart` stops and starts again, which is how a new binary is picked up; when the gateway is not running it fails and does not turn into `start`. Foreground `xylem serve` writes no state file; reload it by sending `SIGHUP` to that pid. Windows has no `SIGHUP`, so `reload` fails and tells you to use `restart`.
 
 `xylem docker` and `xylem gateway docker` run `docker run -d` with a local image, and the command returns. When the port is taken or the container name already exists, the command exits. Existing containers stay as they are.
 

@@ -28,6 +28,8 @@ func saveHooks(t *testing.T) {
 	look := lookPathDocker
 	spawn := spawnGatewayFn
 	exeFn := gatewayExecutableFn
+	stopFn := signalStopFn
+	reloadFn := signalReloadFn
 	ready := gatewayReadyTimeout
 	out := cliOut
 	errOut := cliErr
@@ -43,6 +45,8 @@ func saveHooks(t *testing.T) {
 		lookPathDocker = look
 		spawnGatewayFn = spawn
 		gatewayExecutableFn = exeFn
+		signalStopFn = stopFn
+		signalReloadFn = reloadFn
 		gatewayReadyTimeout = ready
 		cliOut = out
 		cliErr = errOut

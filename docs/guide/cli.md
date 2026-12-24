@@ -9,6 +9,10 @@
 ```text
 xylem serve [--addr :10178]              前台启动网关，不写状态（开发用，默认 :10178）
 xylem gateway [--addr :10178]            后台启动同一个网关；打印地址、pid、日志路径后返回（开发机自用）
+xylem gateway start [--addr :10178]      同上
+xylem gateway stop                       停止记下的本机网关
+xylem gateway reload                     让记下的本机网关重新读取配置，不换进程
+xylem gateway restart [--addr :10178]    停止后再启动；未在运行则失败，不会偷偷 start
 xylem docker [--port 10178]              用本地镜像 docker run -d 启动网关（开发机自用；xylem gateway docker 相同）
 xylem login [--gateway URL]              设备码登录：浏览器确认后 token 存到 ~/.xylem/tui/credentials.json
 xylem agent init [--gateway URL] [--model M] [--force] [--timeout 5m] [--no-browser]
@@ -31,9 +35,11 @@ xylem upgrade [gateway] [2.10.2|v2.10.2] 同 update
 
 `xylem serve` 在前台跑，不写状态。开发和调试用这条，终端要留着。
 
-`xylem gateway` 启动同一个网关，放到后台。父进程打印监听地址、pid 和日志路径，然后退出。状态文件里的 pid 是正在听端口的那个进程。日志追加到客户端目录的 `gateway.log`。客户端目录按这个顺序决定：`XYLEM_CLIENT_DIR`、`XYLEM_CONFIG_DIR`、`~/.xylem/tui`。
+`xylem gateway` 启动同一个网关，放到后台。`xylem gateway start` 与它相同。父进程打印监听地址、pid 和日志路径，然后退出。状态文件里的 pid 是正在听端口的那个进程。日志追加到客户端目录的 `gateway.log`。客户端目录按这个顺序决定：`XYLEM_CLIENT_DIR`、`XYLEM_CONFIG_DIR`、`~/.xylem/tui`。
 
-端口已经被占用时，命令会说明是哪个端口并退出。已有进程和容器保持原样。
+端口已经被占用时，命令会说明是哪个端口并退出。已有进程和容器保持原样。记下的本机网关仍在运行时，再 `start` 会失败，不会起第二个进程。
+
+`xylem gateway stop` / `reload` / `restart` 只动状态文件里记下的本机进程：pid 要活着，命令行要对得上。对不上就报错，不扫端口、不杀别的进程、不动容器。`reload` 向该进程发 `SIGHUP`，网关重读 `config.json` 和模型表，进程号不变；配置坏了就继续用内存里的旧配置。`restart` 先停再拉起，用来换二进制；网关没在跑时失败，不会改成 `start`。前台 `xylem serve` 不写状态文件，要对它热加载就给那个 pid 发 `SIGHUP`。Windows 没有 `SIGHUP`，`reload` 会失败并提示改用 `restart`。
 
 `xylem docker` 和 `xylem gateway docker` 用本地镜像执行 `docker run -d`，命令会返回。端口被占，或者容器名已经存在，命令就退出。已有容器保持原样。
 
