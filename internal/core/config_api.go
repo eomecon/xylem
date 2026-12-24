@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/eomecon/xylem/internal/fsx"
+	"github.com/eomecon/xylem/internal/modelspec"
 )
 
 type configFile struct {
@@ -72,8 +73,7 @@ func (r *ModelRegistry) fileSave(cf configFile) error {
 	if err := writeConfigAtomic(r.configPath, data); err != nil {
 		return err
 	}
-	r.refresh()
-	return nil
+	return r.refresh()
 }
 
 // CacheConfig returns a snapshot of the cache section (copied under lock, same as above).
@@ -83,17 +83,17 @@ func (r *ModelRegistry) CacheConfig() CacheConfig {
 	return r.Cache
 }
 
-func (r *ModelRegistry) refresh() {
+func (r *ModelRegistry) refresh() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	data, err := os.ReadFile(r.configPath)
 	if err != nil {
-		return
+		return err
 	}
 
 	var c configFile
 	if err := json.Unmarshal(data, &c); err != nil {
-		return
+		return err
 	}
 	var legacy struct {
 		Routing struct {
@@ -124,6 +124,22 @@ func (r *ModelRegistry) refresh() {
 	for name, p := range r.Providers {
 		r.Clients[name] = NewProviderClient(p.APIType, p.BaseURL, p.TimeoutMs)
 	}
+	return nil
+}
+
+// ReloadConfig re-reads config.json and the local model table into the live
+// registry. A missing or unreadable file leaves the in-memory catalog unchanged
+// and returns the error, so a bad edit cannot empty a running gateway.
+func ReloadConfig() error {
+	reg := CurrentRegistry()
+	if reg == nil {
+		return errors.New("model registry is not configured")
+	}
+	if err := reg.refresh(); err != nil {
+		return err
+	}
+	modelspec.All()
+	return nil
 }
 
 func GetConfig() ([]byte, error) {
@@ -183,8 +199,7 @@ func SaveConfig(body []byte) error {
 	if err := writeConfigAtomic(reg.configPath, data); err != nil {
 		return err
 	}
-	reg.refresh()
-	return nil
+	return reg.refresh()
 }
 
 // keyMask masks an API key in API responses; in a config PUT it means "keep the existing value".

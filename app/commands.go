@@ -73,6 +73,10 @@ func newRootCmd() *cobra.Command {
 		},
 	}
 	gateway.Flags().StringVar(&gatewayAddr, "addr", ":10178", i18n.T("cmd.serve.addr"))
+	gateway.AddCommand(newGatewayStartCommand())
+	gateway.AddCommand(newGatewayStopCommand())
+	gateway.AddCommand(newGatewayReloadCommand())
+	gateway.AddCommand(newGatewayRestartCommand())
 	gateway.AddCommand(newDockerCommand())
 	root.AddCommand(gateway)
 	root.AddCommand(newDockerCommand())
@@ -308,6 +312,63 @@ func startLocal(addr string) error {
 	return serveApp(addr)
 }
 
+func newGatewayStartCommand() *cobra.Command {
+	var addr string
+	cmd := &cobra.Command{
+		Use:          "start",
+		Short:        i18n.T("cmd.gateway.start.short"),
+		SilenceUsage: true,
+		Args:         cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cli.StartBackgroundGateway(addr)
+		},
+	}
+	cmd.Flags().StringVar(&addr, "addr", ":10178", i18n.T("cmd.serve.addr"))
+	return cmd
+}
+
+func newGatewayStopCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:          "stop",
+		Short:        i18n.T("cmd.gateway.stop.short"),
+		SilenceUsage: true,
+		Args:         cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cli.StopRecordedGateway()
+		},
+	}
+}
+
+func newGatewayReloadCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:          "reload",
+		Short:        i18n.T("cmd.gateway.reload.short"),
+		SilenceUsage: true,
+		Args:         cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cli.ReloadRecordedGateway()
+		},
+	}
+}
+
+func newGatewayRestartCommand() *cobra.Command {
+	var addr string
+	cmd := &cobra.Command{
+		Use:          "restart",
+		Short:        i18n.T("cmd.gateway.restart.short"),
+		SilenceUsage: true,
+		Args:         cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !cmd.Flags().Changed("addr") {
+				addr = ""
+			}
+			return cli.RestartRecordedGateway(addr)
+		},
+	}
+	cmd.Flags().StringVar(&addr, "addr", "", i18n.T("cmd.serve.addr"))
+	return cmd
+}
+
 func newDockerCommand() *cobra.Command {
 	var opts cli.DockerOptions
 	var dryRun bool
@@ -376,6 +437,10 @@ func refreshCommands(root *cobra.Command) {
 	keys := map[string]string{
 		"serve":   "cmd.serve.short",
 		"gateway": "cmd.gateway.short",
+		"start":   "cmd.gateway.start.short",
+		"stop":    "cmd.gateway.stop.short",
+		"reload":  "cmd.gateway.reload.short",
+		"restart": "cmd.gateway.restart.short",
 		"docker":  "cmd.docker.short",
 		"tui":     "cmd.tui.short",
 		"setup":   "cmd.setup.short",
@@ -405,7 +470,7 @@ func refreshCommands(root *cobra.Command) {
 				child.Long = i18n.T(key)
 			}
 			switch child.Name() {
-			case "serve", "gateway":
+			case "serve", "gateway", "start", "restart":
 				if flag := child.Flags().Lookup("addr"); flag != nil {
 					flag.Usage = i18n.T("cmd.serve.addr")
 				}

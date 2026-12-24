@@ -62,6 +62,7 @@ type RestartAction struct {
 var (
 	errGatewayNotRunning = errors.New("recorded gateway is not running")
 	errGatewayMismatch   = errors.New("recorded gateway does not match a running gateway")
+	errReloadUnsupported = errors.New("reload is not supported on this platform")
 )
 
 var (
@@ -78,6 +79,14 @@ var (
 
 func gatewayRunPath() string {
 	return core.ClientPath(gatewayRunFile)
+}
+
+func removeGatewayRun() error {
+	err := os.Remove(gatewayRunPath())
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
 }
 
 func writeGatewayRun(st GatewayRun) error {

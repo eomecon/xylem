@@ -51,6 +51,9 @@ func StartBackgroundGateway(addr string) error {
 	if busy {
 		return errors.New(i18n.Tf("gateway.port_busy", port))
 	}
+	if recordedLocalRunning() {
+		return errors.New(i18n.T("gateway.already_running"))
+	}
 	logPath := gatewayLogPath()
 	pid, err := spawnGatewayFn(addr, logPath)
 	if err != nil {

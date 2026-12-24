@@ -479,7 +479,10 @@ func TestRegistryConcurrentRefresh(t *testing.T) {
 		}()
 	}
 	for i := 0; i < 20; i++ {
-		reg.refresh()
+		if err := reg.refresh(); err != nil {
+			t.Error(err)
+			return
+		}
 	}
 	for i := 0; i < 8; i++ {
 		<-done
@@ -555,7 +558,9 @@ func TestSelectFallsBackWhenPreferenceOrderStale(t *testing.T) {
 	if err := os.WriteFile(path, []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	reg.refresh()
+	if err := reg.refresh(); err != nil {
+		t.Fatal(err)
+	}
 	cands, err := reg.Select(&ChatRequest{Messages: []Message{{Role: "user", Content: "hi"}}}, 100)
 	if err != nil {
 		t.Fatalf("want fallback to existing providers, got error: %v", err)
