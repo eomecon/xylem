@@ -44,30 +44,20 @@ func StreamChat(req *ChatRequest, fn func(Chunk) error) (*StreamResult, error) {
 
 // StreamWithFallback is the registry-level streaming entry point.
 func (r *ModelRegistry) StreamWithFallback(req *ChatRequest, fn func(Chunk) error) (*StreamResult, error) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
-	r.stampCachePolicy(req)
-	candidates, err := r.Select(req, estimateContextLength(req))
+	plan, err := r.planRequest(req)
 	if err != nil {
 		return nil, err
 	}
-	providerFilter, _ := r.parseModelRef(req)
-	order := []string{providerFilter}
-	if providerFilter == "" {
-		// Same provider-level cooldown ordering as the one-shot path.
-		order = r.cooldownAwareProviderOrder(r.providerPriority())
-	}
 	// Same reroute budget as the one-shot path. The extra rule here is the delivery boundary:
 	// once a chunk reached the client, no reroute may happen (see streamVia).
-	policy := r.newFallbackPolicy(req)
+	policy := r.newFallbackPolicy(req, plan.maxReroutes)
 	var lastErr error
-	for _, name := range order {
-		p, ok := r.Providers[name]
+	for _, name := range plan.order {
+		p, ok := plan.providers[name]
 		if !ok {
 			continue
 		}
-		cand, cerr := r.modelFor(req, name, candidates)
+		cand, cerr := r.modelFor(plan, req, name)
 		if cerr != nil {
 			if lastErr == nil {
 				lastErr = cerr
@@ -78,7 +68,7 @@ func (r *ModelRegistry) StreamWithFallback(req *ChatRequest, fn func(Chunk) erro
 			continue
 		}
 		policy.noteTried(cand.Provider, cand.Model)
-		client := r.Clients[name]
+		client := plan.clients[name]
 		if _, ok := client.(StreamClient); !ok {
 			// The provider has no streaming client: the caller falls back to the one-shot path.
 			if lastErr == nil {

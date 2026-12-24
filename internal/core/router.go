@@ -53,6 +53,15 @@ func (r *ModelRegistry) providerPriority() []string {
 func (r *ModelRegistry) Select(req *ChatRequest, ctxLen int) ([]RouteDecision, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
+	return r.selectLocked(req, ctxLen)
+}
+
+// selectLocked is Select for callers that already hold r.mu (read). It must
+// never call anything that takes r.mu again: once a config writer is queued
+// (AddModel/SaveConfig call refresh), a second RLock in the same goroutine
+// blocks forever behind that writer while still holding the first read lock —
+// the deadlock that used to wedge the whole gateway after adding a model.
+func (r *ModelRegistry) selectLocked(req *ChatRequest, ctxLen int) ([]RouteDecision, error) {
 	providerFilter, modelFilter := r.parseModelRef(req)
 	// Classify once per request and carry it on the request: the scorer reads it, the request
 	// ledger records it, and the console shows what the router thought the turn was.
@@ -91,6 +100,57 @@ func (r *ModelRegistry) Select(req *ChatRequest, ctxLen int) ([]RouteDecision, e
 	// already spent its configured pool is only picked when nothing else is left.
 	// (collectCandidates already applied the health/cooldown ordering.)
 	return r.preferWithinBudget(candidates), nil
+}
+
+// routePlan is the immutable view of registry config one request routes from.
+// refresh() swaps the maps/slices/routing wholesale and never mutates a
+// published entry, so holding these references after releasing r.mu is safe.
+//
+// The request must NOT keep holding r.mu across upstream I/O: a long stream
+// would block config writes (AddModel/SaveConfig -> refresh -> r.mu.Lock), and
+// while that writer waited every new RLock -- including a nested RLock in the
+// in-flight request itself -- blocked forever.
+type routePlan struct {
+	providers   map[string]*ProviderConfig
+	clients     map[string]ProviderClient
+	routing     RoutingConfig
+	candidates  []RouteDecision
+	order       []string
+	maxReroutes int
+}
+
+// planRequest snapshots what one request needs under a brief read lock:
+// cache policy, candidates, attempt order and reroute budget. The returned plan
+// is used for all upstream calls after the lock is released.
+func (r *ModelRegistry) planRequest(req *ChatRequest) (*routePlan, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	stampCachePolicyFor(req, r.Cache)
+	candidates, err := r.selectLocked(req, estimateContextLength(req))
+	if err != nil {
+		return nil, err
+	}
+	// Provider attempt order: an explicit provider is used alone; otherwise fail
+	// over through every provider in priority order. Providers whose every model
+	// is cooling down move behind the rest — trying them first is a guaranteed
+	// failure that also refreshes their cooldown. A provider without a matching
+	// candidate (e.g. the model was requested by name) still gets its best model
+	// via modelFor, so a failure never ends the turn while another provider is
+	// configured.
+	providerFilter, _ := r.parseModelRef(req)
+	order := []string{providerFilter}
+	if providerFilter == "" {
+		order = r.cooldownAwareProviderOrder(r.providerPriority())
+	}
+	return &routePlan{
+		providers:   r.Providers,
+		clients:     r.Clients,
+		routing:     r.Routing,
+		candidates:  candidates,
+		order:       order,
+		maxReroutes: r.maxReroutesLocked(),
+	}, nil
 }
 
 // preferWithinBudget is applied on top of the health/cooldown ordering: candidates inside their
@@ -232,6 +292,13 @@ func (r *ModelRegistry) splitByCooldown(cands []RouteDecision) (ready, cooling [
 // The sort is stable: models with equal scores keep their configured array order, which is the
 // manual order the console's provider page edits. Manual order therefore acts as the tie-break.
 func (r *ModelRegistry) rankModels(p *ProviderConfig, ctxLen int, intent Intent) []RankedModel {
+	return r.rankModelsFor(r.Routing, p, ctxLen, intent)
+}
+
+// rankModelsFor is rankModels against an explicit routing config snapshot. The
+// request path releases r.mu before calling the upstream, so it carries its own
+// Routing copy instead of reading r.Routing without the lock.
+func (r *ModelRegistry) rankModelsFor(routing RoutingConfig, p *ProviderConfig, ctxLen int, intent Intent) []RankedModel {
 	var models []RankedModel
 	for _, m := range p.Models {
 		if !isEnabled(m.Enabled) {
@@ -268,7 +335,7 @@ func (r *ModelRegistry) rankModels(p *ProviderConfig, ctxLen int, intent Intent)
 		}
 	}
 	for i := range models {
-		models[i].Breakdown = r.scoreBreakdown(intent, models[i].ModelConfig, p.Name, bestQuality, rng)
+		models[i].Breakdown = r.scoreBreakdown(routing, intent, models[i].ModelConfig, p.Name, bestQuality, rng)
 	}
 	if len(models) > 1 {
 		sort.SliceStable(models, func(i, j int) bool {

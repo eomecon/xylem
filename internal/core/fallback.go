@@ -226,10 +226,9 @@ type fallbackPolicy struct {
 	closed bool
 }
 
-func (r *ModelRegistry) newFallbackPolicy(req *ChatRequest) *fallbackPolicy {
-	// Callers hold r.mu (read): use the locked variant, because a queued writer would turn a
-	// second RLock here into a deadlock.
-	p := &fallbackPolicy{max: r.maxReroutesLocked(), tried: map[string]bool{}}
+// max is the resolved reroute budget from the request's routePlan snapshot.
+func (r *ModelRegistry) newFallbackPolicy(req *ChatRequest, max int) *fallbackPolicy {
+	p := &fallbackPolicy{max: max, tried: map[string]bool{}}
 	if req != nil {
 		if req.Fallback == nil {
 			req.Fallback = &FallbackTrace{}

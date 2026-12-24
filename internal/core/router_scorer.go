@@ -42,8 +42,14 @@ func defaultIntentPolicy(intent Intent) IntentPolicy {
 // intentPolicy resolves the effective policy: built-in defaults with config overrides applied field
 // by field (a zero field keeps the default, so a config only states what it wants to change).
 func (r *ModelRegistry) intentPolicy(intent Intent) IntentPolicy {
+	return intentPolicyFor(r.Routing, intent)
+}
+
+// intentPolicyFor resolves the effective policy from an explicit routing config
+// snapshot (see rankModelsFor).
+func intentPolicyFor(routing RoutingConfig, intent Intent) IntentPolicy {
 	policy := defaultIntentPolicy(intent)
-	ov, ok := r.Routing.Intent[string(intent)]
+	ov, ok := routing.Intent[string(intent)]
 	if !ok {
 		return policy
 	}
@@ -103,8 +109,8 @@ type RankedModel struct {
 // bandBase is 0 when the model clears the intent's quality band and outOfBandBase when it does not,
 // so band membership dominates every cost difference. Below-band models stay in the list (routing
 // must not turn a degraded pool into "no models available") and are ordered by quality.
-func (r *ModelRegistry) scoreBreakdown(intent Intent, model ModelConfig, provider string, bestQuality float64, rng scoreRange) ScoreBreakdown {
-	policy := r.intentPolicy(intent)
+func (r *ModelRegistry) scoreBreakdown(routing RoutingConfig, intent Intent, model ModelConfig, provider string, bestQuality float64, rng scoreRange) ScoreBreakdown {
+	policy := intentPolicyFor(routing, intent)
 
 	inBand := meetsQualityBand(model.Quality, bestQuality, policy.QualityBand) &&
 		(policy.MinContext == 0 || model.MaxContext >= policy.MinContext)
