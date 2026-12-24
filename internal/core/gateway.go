@@ -219,35 +219,21 @@ func HandleChatInner(req *ChatRequest) (*ChatResponse, error) {
 }
 
 func (r *ModelRegistry) HandleWithFallback(req *ChatRequest) (*ChatResponse, error) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	r.stampCachePolicy(req)
-	candidates, err := r.Select(req, estimateContextLength(req))
+	plan, err := r.planRequest(req)
 	if err != nil {
 		return nil, err
-	}
-	// Provider attempt order: an explicit provider is used alone; otherwise fail over through every
-	// provider in priority order (the order edited on the console's provider page). Providers whose
-	// every model is cooling down move behind the rest — trying them first is a guaranteed failure
-	// that also refreshes their cooldown. Providers without a matching candidate (e.g. the model was
-	// requested by name) still get their best model via modelFor, so a failure never ends the turn
-	// while another provider is configured.
-	providerFilter, _ := r.parseModelRef(req)
-	order := []string{providerFilter}
-	if providerFilter == "" {
-		order = r.cooldownAwareProviderOrder(r.providerPriority())
 	}
 	// The reroute budget is per request: it bounds how many upstreams one turn may burn, refuses to
 	// retry an error another upstream would reproduce (a 400 stays a 400 everywhere), and keeps the
 	// trace that ends up in the ledger.
-	policy := r.newFallbackPolicy(req)
+	policy := r.newFallbackPolicy(req, plan.maxReroutes)
 	var lastErr, lastUpstreamErr error
-	for _, name := range order {
-		p, ok := r.Providers[name]
+	for _, name := range plan.order {
+		p, ok := plan.providers[name]
 		if !ok {
 			continue
 		}
-		cand, cerr := r.modelFor(req, name, candidates)
+		cand, cerr := r.modelFor(plan, req, name)
 		if cerr != nil {
 			if lastErr == nil {
 				lastErr = cerr
@@ -258,7 +244,7 @@ func (r *ModelRegistry) HandleWithFallback(req *ChatRequest) (*ChatResponse, err
 			continue
 		}
 		policy.noteTried(cand.Provider, cand.Model)
-		client := r.Clients[name]
+		client := plan.clients[name]
 		accounts := r.accountOrder(p)
 		// An account switch is a key-level retry of the SAME upstream (different quota), so it does
 		// not consume the reroute budget; the dedupe above is what stops an upstream being reached
@@ -329,18 +315,18 @@ func attachRoute(resp *ChatResponse, cand RouteDecision) {
 
 // modelFor returns the model this request uses for a provider: reuse the selected candidate first,
 // otherwise take the provider's top-ranked model (fallback providers may switch models).
-func (r *ModelRegistry) modelFor(req *ChatRequest, provider string, candidates []RouteDecision) (RouteDecision, error) {
-	for _, c := range candidates {
+func (r *ModelRegistry) modelFor(plan *routePlan, req *ChatRequest, provider string) (RouteDecision, error) {
+	for _, c := range plan.candidates {
 		if c.Provider == provider {
 			cand := c
 			return cand, nil
 		}
 	}
-	p, ok := r.Providers[provider]
+	p, ok := plan.providers[provider]
 	if !ok || len(p.Models) == 0 {
 		return RouteDecision{}, errors.New("provider has no models: " + provider)
 	}
-	ranked := r.rankModels(p, estimateContextLength(req), Intent(req.Intent))
+	ranked := r.rankModelsFor(plan.routing, p, estimateContextLength(req), Intent(req.Intent))
 	if len(ranked) == 0 {
 		return RouteDecision{}, errors.New("provider has no suitable models: " + provider)
 	}

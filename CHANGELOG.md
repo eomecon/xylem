@@ -15,6 +15,9 @@
 ### 新增
 - **本机网关支持 `start` / `stop` / `reload` / `restart`。** `xylem gateway` 无子命令仍后台启动；`start` 与它相同。`stop` / `reload` / `restart` 只动 `gateway-run.json` 里记下的本机进程，命令行对不上就不发信号。`reload` 发 `SIGHUP`，网关重读 `config.json` 和模型表，进程不换；坏配置保持旧内存。`restart` 先停再拉起，未在运行则失败。前台 `xylem serve` 收到 `SIGHUP` 同样热加载。Windows 上 `reload` 失败并提示改用 `restart`。`xylem docker` 与 `make deploy` 不变。
 
+### 修复
+- **添加模型后控制台和接口不再整站卡住。** 原先请求在整个上游调用（含流式）期间一直握着注册表读锁，同时又二次申请同一把读锁；这时 `AddModel` 去拿写锁，写锁一排队，后续读锁全部堵住，形成死锁。现在路由只在短锁内做快照，上游 I/O 期间不再持锁，进行中的请求不会挡住配置写入。
+
 ## [2.10.3] - 2026-12-23
 
 ### 新增

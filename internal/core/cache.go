@@ -147,15 +147,19 @@ func applyAnthropicCache(payload map[string]any, req *ChatRequest, srcLast []int
 // stampCachePolicy copies the resolved `cache` section onto the request, so every
 // provider client sees the same policy without a registry lookup of its own. Called
 // by both dispatch paths (one-shot and streamed), before any provider is tried.
-func (r *ModelRegistry) stampCachePolicy(req *ChatRequest) {
-	if req == nil || r == nil {
+// stampCachePolicyFor copies the resolved `cache` section from a snapshot onto
+// the request, so every provider client sees the same policy without a registry
+// lookup of its own. Called by both dispatch paths (one-shot and streamed) from
+// planRequest, while r.mu is held, before any provider is tried.
+func stampCachePolicyFor(req *ChatRequest, cache CacheConfig) {
+	if req == nil {
 		return
 	}
 	if req.CacheMode == "" {
-		req.CacheMode = NormalizeCacheMode(r.Cache.Mode)
+		req.CacheMode = NormalizeCacheMode(cache.Mode)
 	}
 	if req.CacheTTL == "" {
-		req.CacheTTL = r.Cache.TTL
+		req.CacheTTL = cache.TTL
 	}
 }
 

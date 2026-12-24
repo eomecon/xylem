@@ -167,6 +167,9 @@ func retryAfterFromBody(body string) time.Duration {
 func (r *ModelRegistry) updateCooldown(provider, model string, err error) {
 	key := provider + "/" + model
 	kind, retryAfter := classifyUpstreamError(err)
+	// Read the routing snapshot BEFORE taking stateMu, keeping the mu -> stateMu
+	// lock order used by the routing path (Select holds r.mu and takes stateMu).
+	cfg := r.cooldownConfig()
 
 	r.stateMu.Lock()
 	if r.modelCooldowns == nil {
@@ -182,8 +185,6 @@ func (r *ModelRegistry) updateCooldown(provider, model string, err error) {
 		c = &modelCooldown{}
 		r.modelCooldowns[key] = c
 	}
-
-	cfg := r.cooldownConfig()
 
 	if err == nil {
 		// 成功：连续恢复。streak 变负，到阈值降一档。
