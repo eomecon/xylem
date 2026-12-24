@@ -10,7 +10,7 @@
 值得单独成版的改动才发版本（依赖升级、CI、文档、代码整理这类攒进下一个版本）。
 详见 [`docs/dev/release.md`](docs/dev/release.md)。
 
-## [未发布]
+## [2.10.4] - 2026-12-24
 
 ### 新增
 - **本机网关支持 `start` / `stop` / `reload` / `restart`。** `xylem gateway` 无子命令仍后台启动；`start` 与它相同。`stop` / `reload` / `restart` 只动 `gateway-run.json` 里记下的本机进程，命令行对不上就不发信号。`reload` 发 `SIGHUP`，网关重读 `config.json` 和模型表，进程不换；坏配置保持旧内存。`restart` 先停再拉起，未在运行则失败。前台 `xylem serve` 收到 `SIGHUP` 同样热加载。Windows 上 `reload` 失败并提示改用 `restart`。`xylem docker` 与 `make deploy` 不变。
